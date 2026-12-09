@@ -183,22 +183,26 @@ describe("db", () => {
 		fs.mkdirSync(path.join(legacy, "digests"), { recursive: true });
 		fs.writeFileSync(
 			path.join(legacy, "digests", "2025-01-01.md"),
-			"- **Link:** https://example.com/v1.2.10\n- **#2 \u00b7 T** \u2014 F \u00b7 https://example.com/seen \u00b7 why\n",
+			"- **Link:** https://example.com/v1.2.10\n- **Why:** see also https://example.com/mentioned\n" +
+				"- **#2 \u00b7 T** (6) \u2014 F \u00b7 https://example.com/seen \u00b7 why\n" +
+				"- **#3 \u00b7 G** (6) \u2014 F \u00b7 urn:uuid:1234 \u00b7 why\n",
 		);
 		const legacyDb = path.join(legacy, "feeds.db");
 		const { openDb: open, insertArticle, writeScores } = await loadDb();
-		const names = ["v1.2.10", "v1.2.1", "seen", "new"];
+		const names = ["v1.2.10", "v1.2.1", "seen", "new", "mentioned"];
 		const old = open(legacyDb);
 		for (const n of names) {
 			insertArticle(old, { url: `https://example.com/${n}`, title: n, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
 		}
 		writeScores(old, names.map((n) => ({ url: `https://example.com/${n}`, score: 9, scoreReason: "r", tags: [] })));
 		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
+		insertArticle(old, { url: "urn:uuid:1234", title: "guid", feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		writeScores(old, [{ url: "urn:uuid:1234", score: 9, scoreReason: "r", tags: [] }]);
 		old.close();
 
 		const { openDb, getUndigested } = await loadDb();
 		const db = openDb(legacyDb);
-		assert.deepEqual(getUndigested(db, 6).map((a) => a.title).sort(), ["new", "v1.2.1"]);
+		assert.deepEqual(getUndigested(db, 6).map((a) => a.title).sort(), ["mentioned", "new", "v1.2.1"]);
 		db.close();
 	});
 });

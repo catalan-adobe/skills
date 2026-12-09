@@ -14,13 +14,17 @@ function files(dir) {
 		.map((e) => path.relative(dir, path.join(e.parentPath, e.name)));
 }
 
-it("tessl copy matches the canonical skill files", () => {
+it("tessl copy has the same files as the canonical skill", () => {
 	for (const entry of SHARED) {
 		const src = path.join(ROOT, entry);
-		const rels = fs.statSync(src).isDirectory() ? files(src) : [""];
-		for (const rel of rels) {
+		const dst = path.join(COPY, entry);
+		const isDir = fs.statSync(src).isDirectory();
+		const srcFiles = isDir ? files(src).sort() : [""];
+		const dstFiles = isDir ? files(dst).sort() : [""];
+		assert.deepEqual(dstFiles, srcFiles, `${entry}: file lists differ from the tessl copy`);
+		for (const rel of srcFiles) {
 			const a = fs.readFileSync(path.join(src, rel));
-			const b = fs.readFileSync(path.join(COPY, entry, rel));
+			const b = fs.readFileSync(path.join(dst, rel));
 			assert.ok(a.equals(b), `${path.join(entry, rel)} differs from the tessl copy; re-copy it`);
 		}
 	}

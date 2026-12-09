@@ -40,6 +40,18 @@ CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE ON articles BEGIN
 END;
 `;
 
+// Top Picks: "- **Link:** <id>"; Also Noted: "- **#N · title** (score) — feed · <id> · reason"
+function shownIdentifiers(markdown) {
+	const ids = [];
+	for (const line of markdown.split("\n")) {
+		const link = line.match(/^- \*\*Link:\*\* (\S+)\s*$/);
+		const noted = line.match(/^- \*\*#\d+ \u00b7 .*\*\*.* \u2014 .* \u00b7 (\S+) \u00b7 /);
+		if (link) ids.push(link[1]);
+		else if (noted) ids.push(noted[1]);
+	}
+	return ids;
+}
+
 function backfillDigested(db, dbPath) {
 	const dir = path.join(path.dirname(path.resolve(dbPath)), "digests");
 	if (!fs.existsSync(dir)) return;
@@ -47,7 +59,7 @@ function backfillDigested(db, dbPath) {
 		fs
 			.readdirSync(dir)
 			.filter((f) => f.endsWith(".md"))
-			.flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").match(/https?:\/\/\S+/g) ?? []),
+			.flatMap((f) => shownIdentifiers(fs.readFileSync(path.join(dir, f), "utf8"))),
 	);
 	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();

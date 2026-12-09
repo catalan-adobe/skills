@@ -1,10 +1,18 @@
 import fs from "node:fs";
 import os from "node:os";
 import pathMod from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { urlKey, titleKey, triage, isPrerelease } from "../../skills/rss-curation/scripts/triage.mjs";
 import { openDb, insertArticle } from "../../skills/rss-curation/scripts/db.mjs";
+
+const tmpDirs = [];
+function tmpDbPath() {
+	const dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), "triage-"));
+	tmpDirs.push(dir);
+	return pathMod.join(dir, "t.db");
+}
+after(() => tmpDirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 
 test("urlKey ignores www, query, trailing slash", () => {
 	assert.equal(urlKey("https://www.A.com/x/?utm_source=1"), urlKey("https://a.com/x"));
@@ -26,7 +34,7 @@ test("titleKey skips short titles", () => {
 });
 
 test("triage drops stale and duplicates, auto-scores releases", () => {
-	const path = pathMod.join(fs.mkdtempSync(pathMod.join(os.tmpdir(), "triage-")), "t.db");
+	const path = tmpDbPath();
 	const db = openDb(path);
 	const now = new Date().toISOString();
 	const old = "2020-01-01T00:00:00.000Z";
@@ -45,7 +53,7 @@ test("triage drops stale and duplicates, auto-scores releases", () => {
 });
 
 function run(articles, cfg, opts) {
-	const path = pathMod.join(fs.mkdtempSync(pathMod.join(os.tmpdir(), "triage-")), "t.db");
+	const path = tmpDbPath();
 	const db = openDb(path);
 	for (const a of articles) {
 		insertArticle(db, { feedName: a.feedUrl, publishedAt: new Date().toISOString(), ...a });
@@ -106,4 +114,22 @@ test("short headlines are deduplicated across different feeds", () => {
 		{ feeds: [{ url: "f1" }, { url: "f2" }] },
 	);
 	assert.deepEqual(scores.map((s) => s.score), [null, 0]);
+});
+
+test("distinct short technical titles are not duplicates", () => {
+	const { scores } = run(
+		[
+			{ url: "https://a.com/1", title: "Learning C++", feedUrl: "f1" },
+			{ url: "https://b.com/2", title: "Learning C#", feedUrl: "f2" },
+		],
+		{ feeds: [{ url: "f1" }, { url: "f2" }] },
+	);
+	assert.deepEqual(scores.map((s) => s.score), [null, null]);
+});
+
+test("isPrerelease reads tags from gitlab and namespaced release routes", () => {
+	const title = "Release notes";
+	assert.equal(isPrerelease(title, "https://gitlab.com/g/p/-/releases/v2.0.0-rc1"), true);
+	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/pkg/v2.0.0-rc1"), true);
+	assert.equal(isPrerelease(title, "https://gitlab.com/g/widget-beta-tools/-/releases/v2.0.0"), false);
 });

@@ -83,7 +83,8 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs triage \
 ```
 
 Tags each article with its feed's `tier`, then scores without the LLM:
-duplicates (same URL, or same title in a different feed) and items older
+duplicates (same URL, or same title of 10+ characters in a different feed;
+shorter titles are left for you to score) and items older
 than `--max-age-days` (default 14) get 0. In `tier: release` feeds,
 pre-releases (alpha, beta, rc, nightly, canary in the title or URL) get 0
 and other items get 7.

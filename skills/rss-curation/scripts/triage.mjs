@@ -22,8 +22,9 @@ export function urlKey(raw) {
 
 function releaseTag(url) {
 	try {
-		const m = new URL(url).pathname.match(/\/tag\/([^/]+)\/?$/);
-		return m ? decodeURIComponent(m[1]) : "";
+		const path = decodeURIComponent(new URL(url).pathname);
+		const m = path.match(/\/(?:releases\/(?:tag\/)?|tag\/)(.+?)\/?$/);
+		return m ? m[1] : "";
 	} catch {
 		return "";
 	}
@@ -34,7 +35,10 @@ export function isPrerelease(title, url) {
 }
 
 export function titleKey(title) {
-	const key = (title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+	const key = (title || "")
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}+#]+/gu, " ")
+		.trim();
 	return key.length >= MIN_TITLE_LEN ? key : null;
 }
 
