@@ -1,23 +1,36 @@
 import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
-const MIN_TITLE_LEN = 25;
-const PRERELEASE = /[-.\s_](alpha|beta|rc|nightly|canary)(?![a-z])/i;
-const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref$|ref_src$)/i;
+const MIN_TITLE_LEN = 10;
+const PRERELEASE = /(^|[-.\s_])(alpha|beta|rc|nightly|canary)(?![a-z])/i;
+const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
 export function urlKey(raw) {
 	try {
 		const u = new URL(raw);
 		const host = u.hostname.replace(/^www\./, "");
-		const query = [...u.searchParams]
-			.filter(([k]) => !TRACKING_PARAM.test(k))
-			.sort(([a], [b]) => (a < b ? -1 : 1))
-			.map(([k, v]) => `${k}=${v}`)
-			.join("&");
+		const params = new URLSearchParams(
+			[...u.searchParams].filter(([k]) => !TRACKING_PARAM.test(k)),
+		);
+		params.sort();
+		const query = params.toString();
 		return `${host}${u.pathname.replace(/\/+$/, "")}${query ? `?${query}` : ""}`;
 	} catch {
 		return raw;
 	}
+}
+
+function releaseTag(url) {
+	try {
+		const m = new URL(url).pathname.match(/\/tag\/([^/]+)\/?$/);
+		return m ? decodeURIComponent(m[1]) : "";
+	} catch {
+		return "";
+	}
+}
+
+export function isPrerelease(title, url) {
+	return [title || "", releaseTag(url)].some((s) => PRERELEASE.test(s));
 }
 
 export function titleKey(title) {
@@ -68,7 +81,7 @@ export function triage(dbPath, config, { maxAgeDays = 14 } = {}) {
 			} else if (a.published_at && a.published_at < cutoff) {
 				setScore(db, a.id, 0, `older than ${maxAgeDays} days`);
 				stats.stale++;
-			} else if (a.tier === "release" && PRERELEASE.test(`${a.title} ${a.url}`)) {
+			} else if (a.tier === "release" && isPrerelease(a.title, a.url)) {
 				setScore(db, a.id, 0, "pre-release");
 				stats.prerelease++;
 			} else if (a.tier === "release") {

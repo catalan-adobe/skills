@@ -43,23 +43,26 @@ END;
 function backfillDigested(db, dbPath) {
 	const dir = path.join(path.dirname(path.resolve(dbPath)), "digests");
 	if (!fs.existsSync(dir)) return;
-	const shown = fs
-		.readdirSync(dir)
-		.filter((f) => f.endsWith(".md"))
-		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
-		.join("\n");
+	const shown = new Set(
+		fs
+			.readdirSync(dir)
+			.filter((f) => f.endsWith(".md"))
+			.flatMap((f) => fs.readFileSync(path.join(dir, f), "utf8").match(/https?:\/\/\S+/g) ?? []),
+	);
 	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();
 	for (const { id, url } of db.prepare("SELECT id, url FROM articles").all()) {
-		if (shown.includes(url)) mark.run(now, id);
+		if (shown.has(url)) mark.run(now, id);
 	}
 }
 
 function migrate(db, dbPath) {
 	const cols = db.pragma("table_info(articles)").map((c) => c.name);
 	if (!cols.includes("digested_at")) {
-		db.exec("ALTER TABLE articles ADD COLUMN digested_at TEXT");
-		backfillDigested(db, dbPath);
+		db.transaction(() => {
+			db.exec("ALTER TABLE articles ADD COLUMN digested_at TEXT");
+			backfillDigested(db, dbPath);
+		})();
 	}
 	if (!cols.includes("starred")) {
 		db.exec("ALTER TABLE articles ADD COLUMN starred INTEGER DEFAULT 0");

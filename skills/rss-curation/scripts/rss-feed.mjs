@@ -23,7 +23,7 @@ const USAGE = [
 	"  fetch      --config <path> --db <path>",
 	"  triage     --config <path> --db <path> [--max-age-days <n>]",
 	"  unscored   --db <path>",
-	"  digest     --db <path> --date <YYYY-MM-DD> [--out <dir>] [--min-score <n>]",
+	"  digest     --db <path> [--date <YYYY-MM-DD>] [--out <dir>] [--min-score <n>]",
 	"  search     --db <path> --query <text> [--limit <n>]",
 	"  feedback   --db <path> --url <url> --signal <+1|-1|up|down>",
 	"  star       --db <path> --url <url>",
@@ -75,8 +75,12 @@ const COMMANDS = {
 
 	async triage(flags) {
 		const config = yaml.load(fs.readFileSync(requireFlag(flags, "config"), "utf8"));
-		const maxAgeDays = flags.maxAgeDays ? Number(flags.maxAgeDays) : undefined;
-		if (maxAgeDays !== undefined && !(Number.isFinite(maxAgeDays) && maxAgeDays >= 0)) {
+		const raw = flags.maxAgeDays;
+		const maxAgeDays = raw === undefined ? undefined : Number(raw);
+		if (
+			raw !== undefined &&
+			!(typeof raw === "string" && raw.trim() !== "" && Number.isFinite(maxAgeDays) && maxAgeDays >= 0)
+		) {
 			die("--max-age-days must be a number >= 0");
 		}
 		console.log(JSON.stringify(triage(requireFlag(flags, "db"), config, { maxAgeDays }), null, 2));

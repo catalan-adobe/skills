@@ -153,8 +153,10 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs digest \
 ```
 
 Includes every scored article at or above the threshold that no earlier digest has shown, then marks them as shown (`digested_at`). `--date` only names the output file; a second digest on the same date
-is written to `<date>-2.md`, and so on. On upgrade, articles listed in
-existing `digests/*.md` files count as already shown. Present the digest to the user in conversation.
+is written to `<date>-2.md`, and so on. On upgrade, articles whose URL appears in
+`digests/*.md` next to `feeds.db` count as already shown. If you used another
+`--out` directory, copy those files into `digests/` before the first command
+opens the database. Present the digest to the user in conversation.
 
 ## Mode: Search
 

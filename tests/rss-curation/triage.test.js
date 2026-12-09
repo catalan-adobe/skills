@@ -1,6 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import pathMod from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { urlKey, titleKey, triage } from "../../skills/rss-curation/scripts/triage.mjs";
+import { urlKey, titleKey, triage, isPrerelease } from "../../skills/rss-curation/scripts/triage.mjs";
 import { openDb, insertArticle } from "../../skills/rss-curation/scripts/db.mjs";
 
 test("urlKey ignores www, query, trailing slash", () => {
@@ -23,7 +26,7 @@ test("titleKey skips short titles", () => {
 });
 
 test("triage drops stale and duplicates, auto-scores releases", () => {
-	const path = `/tmp/triage-${process.pid}.db`;
+	const path = pathMod.join(fs.mkdtempSync(pathMod.join(os.tmpdir(), "triage-")), "t.db");
 	const db = openDb(path);
 	const now = new Date().toISOString();
 	const old = "2020-01-01T00:00:00.000Z";
@@ -42,7 +45,7 @@ test("triage drops stale and duplicates, auto-scores releases", () => {
 });
 
 function run(articles, cfg, opts) {
-	const path = `/tmp/triage-${process.pid}-${Math.random()}.db`;
+	const path = pathMod.join(fs.mkdtempSync(pathMod.join(os.tmpdir(), "triage-")), "t.db");
 	const db = openDb(path);
 	for (const a of articles) {
 		insertArticle(db, { feedName: a.feedUrl, publishedAt: new Date().toISOString(), ...a });
@@ -78,4 +81,29 @@ test("prerelease detection covers rc1 and tag URLs, not stable releases", () => 
 		{ feeds: [{ url: "rel", tier: "release" }] },
 	);
 	assert.deepEqual(scores.map((s) => s.score), [0, 0, 7]);
+});
+
+test("urlKey keeps ref and escapes values so params cannot collide", () => {
+	assert.notEqual(
+		urlKey("https://gitlab.com/api/files?ref=v1"),
+		urlKey("https://gitlab.com/api/files?ref=v2"),
+	);
+	assert.notEqual(urlKey("https://a.com/p?a=x%26b%3Dy"), urlKey("https://a.com/p?a=x&b=y"));
+});
+
+test("isPrerelease reads the tag, not the repo name, and catches standalone tags", () => {
+	assert.equal(isPrerelease("Nightly build", "https://gh.com/o/r/releases/tag/nightly"), true);
+	assert.equal(isPrerelease("v2.0.0", "https://gh.com/o/widget-beta-tools/releases/tag/v2.0.0"), false);
+	assert.equal(isPrerelease("v1.0.0", "https://gh.com/o/r/releases/tag/v1.0.0"), false);
+});
+
+test("short headlines are deduplicated across different feeds", () => {
+	const { scores } = run(
+		[
+			{ url: "https://a.com/1", title: "WebGPU ships", feedUrl: "f1" },
+			{ url: "https://b.com/2", title: "WebGPU ships", feedUrl: "f2" },
+		],
+		{ feeds: [{ url: "f1" }, { url: "f2" }] },
+	);
+	assert.deepEqual(scores.map((s) => s.score), [null, 0]);
 });

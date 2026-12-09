@@ -178,23 +178,27 @@ describe("db", () => {
 		db.close();
 	});
 
-	it("upgrade backfills digested_at from existing digest files", async () => {
+	it("upgrade backfills digested_at by exact URL, not prefix", async () => {
 		const legacy = path.join(tmpDir, "legacy");
 		fs.mkdirSync(path.join(legacy, "digests"), { recursive: true });
-		fs.writeFileSync(path.join(legacy, "digests", "2025-01-01.md"), "- https://example.com/seen\n");
+		fs.writeFileSync(
+			path.join(legacy, "digests", "2025-01-01.md"),
+			"- **Link:** https://example.com/v1.2.10\n- **#2 \u00b7 T** \u2014 F \u00b7 https://example.com/seen \u00b7 why\n",
+		);
 		const legacyDb = path.join(legacy, "feeds.db");
 		const { openDb: open, insertArticle, writeScores } = await loadDb();
+		const names = ["v1.2.10", "v1.2.1", "seen", "new"];
 		const old = open(legacyDb);
-		for (const name of ["seen", "new"]) {
-			insertArticle(old, { url: `https://example.com/${name}`, title: name, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		for (const n of names) {
+			insertArticle(old, { url: `https://example.com/${n}`, title: n, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
 		}
-		writeScores(old, ["seen", "new"].map((n) => ({ url: `https://example.com/${n}`, score: 9, scoreReason: "r", tags: [] })));
+		writeScores(old, names.map((n) => ({ url: `https://example.com/${n}`, score: 9, scoreReason: "r", tags: [] })));
 		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
 		old.close();
 
 		const { openDb, getUndigested } = await loadDb();
 		const db = openDb(legacyDb);
-		assert.deepEqual(getUndigested(db, 6).map((a) => a.title), ["new"]);
+		assert.deepEqual(getUndigested(db, 6).map((a) => a.title).sort(), ["new", "v1.2.1"]);
 		db.close();
 	});
 });
