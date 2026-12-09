@@ -151,3 +151,10 @@ test("titles that differ only by combining marks are not duplicates", () => {
 	);
 	assert.deepEqual(scores.map((s) => s.score), [null, null]);
 });
+
+test("isPrerelease: generic /releases/<tag> route, and package names are not channels", () => {
+	const title = "Release notes";
+	assert.equal(isPrerelease(title, "https://example.com/o/r/releases/v3.0.0-rc1"), true);
+	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/packages/rc-slider/v1.0.0"), false);
+	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/pkg/nightly"), true);
+});

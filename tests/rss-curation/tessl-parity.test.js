@@ -5,7 +5,8 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "../../skills/rss-curation");
 const COPY = path.join(ROOT, "skills/rss-curation");
-const SHARED = ["SKILL.md", "references", "scripts", "assets"];
+const REQUIRED = ["SKILL.md", "references", "scripts"];
+const OPTIONAL = ["assets"];
 
 function files(dir) {
 	return fs
@@ -15,10 +16,11 @@ function files(dir) {
 }
 
 it("tessl copy has the same files as the canonical skill", () => {
-	for (const entry of SHARED) {
+	for (const entry of [...REQUIRED, ...OPTIONAL]) {
 		const src = path.join(ROOT, entry);
 		const dst = path.join(COPY, entry);
 		assert.equal(fs.existsSync(dst), fs.existsSync(src), `${entry}: exists on only one side`);
+		if (REQUIRED.includes(entry)) assert.ok(fs.existsSync(src), `${entry} is missing from the canonical skill`);
 		if (!fs.existsSync(src)) continue;
 		const isDir = fs.statSync(src).isDirectory();
 		const srcFiles = isDir ? files(src).sort() : [""];

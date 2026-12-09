@@ -156,7 +156,9 @@ Selects every scored article at or above the threshold that no earlier digest
 has shown and marks them as shown (`digested_at`), so articles fetched on an
 earlier day are not skipped. Output is grouped by publication day: each day gets
 `digests/YYYY-MM-DD.md`, and a late arrival is merged into its day's file. The
-command prints only the new articles. On upgrade, articles whose entry appears in
+command prints only the new articles; their `#N` numbers match the entries
+in the day's file, so feedback and star commands resolve to the same article.
+The removed `--date` flag is rejected. On upgrade, articles whose entry appears in
 `digests/*.md` next to `feeds.db` count as already shown; if you used another
 `--out` directory, copy those files into `digests/` before the first command
 opens the database. Present the digest to the user in conversation.

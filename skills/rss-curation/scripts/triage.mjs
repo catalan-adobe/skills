@@ -2,7 +2,7 @@ import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
 const MIN_TITLE_LEN = 10;
-const PRERELEASE = /(^|[-.\s_/])(alpha|beta|rc|nightly|canary)(?![a-z])/i;
+const PRERELEASE = /(^|[-.\s_])(alpha|beta|rc|nightly|canary)(?![a-z])/i;
 const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
 export function urlKey(raw) {
@@ -20,7 +20,12 @@ export function urlKey(raw) {
 	}
 }
 
-const TAG_ROUTES = [/\/-\/releases\/(.+?)\/?$/, /\/releases\/tag\/(.+?)\/?$/, /\/tag\/(.+?)\/?$/];
+const TAG_ROUTES = [
+	/\/-\/releases\/(.+?)\/?$/,
+	/\/releases\/tag\/(.+?)\/?$/,
+	/\/tag\/(.+?)\/?$/,
+	/\/releases\/(.+?)\/?$/,
+];
 
 function releaseTag(url) {
 	try {
@@ -36,7 +41,8 @@ function releaseTag(url) {
 }
 
 export function isPrerelease(title, url) {
-	return [title || "", releaseTag(url)].some((s) => PRERELEASE.test(s));
+	const channel = releaseTag(url).split("/").pop();
+	return [title || "", channel].some((s) => PRERELEASE.test(s));
 }
 
 export function titleKey(title) {

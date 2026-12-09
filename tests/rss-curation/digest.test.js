@@ -127,15 +127,44 @@ describe("digest", () => {
 		assert.equal(fs.readdirSync(outDir).length, 1);
 	});
 
-	it("numbers entries consecutively in the merged file", async () => {
+	it("printed numbers resolve to the same article as the day's file", async () => {
 		const m = await load();
 		m.generateDigest(dbPath, { outDir });
-		addScored(m, { url: "https://example.com/late", title: "Late Arrival", publishedAt: "2025-07-21T20:00:00Z" }, 8);
+		addScored(m, { url: "https://example.com/late-top", title: "Late Top", publishedAt: "2025-07-21T20:00:00Z" }, 9.5);
+		addScored(m, { url: "https://example.com/late-mid", title: "Late Mid", publishedAt: "2025-07-21T21:00:00Z" }, 8);
+
+		const printed = m.generateDigest(dbPath, { outDir })["2025-07-21"];
+		const file = fs.readFileSync(path.join(outDir, "2025-07-21.md"), "utf8");
+
+		const numbered = (md) => new Map([...md.matchAll(/#(\d+) \u00b7 ([^(*]+)/g)].map((x) => [x[2].trim(), Number(x[1])]));
+		const inFile = numbered(file);
+		assert.deepEqual([...inFile.keys()], ["Late Top", "Top Pick Article", "Late Mid", "Also Noted Article"]);
+		for (const [title, n] of numbered(printed)) assert.equal(inFile.get(title), n, title);
+		assert.ok(!printed.includes("Top Pick Article"));
+	});
+
+	it("selects articles fetched on an earlier day under their publication day", async () => {
+		const m = await load();
+		addScored(m, { url: "https://example.com/backfill", title: "Fetched Earlier", publishedAt: "2025-07-20T10:00:00Z" }, 8);
+		const db = m.openDb(dbPath);
+		db.prepare("UPDATE articles SET fetched_at = '2020-01-01T00:00:00.000Z' WHERE url = ?").run("https://example.com/backfill");
+		db.close();
+
+		const results = m.generateDigest(dbPath, { outDir });
+
+		assert.ok(results["2025-07-20"].includes("Fetched Earlier"));
+		assert.equal(Object.values(results).filter((md) => md.includes("Fetched Earlier")).length, 1);
+	});
+
+	it("labels the cumulative file without the current threshold", async () => {
+		const m = await load();
 		m.generateDigest(dbPath, { outDir });
+		addScored(m, { url: "https://example.com/late", title: "Late Arrival", publishedAt: "2025-07-21T20:00:00Z" }, 9);
+		const printed = m.generateDigest(dbPath, { outDir, minScore: 9 })["2025-07-21"];
 
 		const file = fs.readFileSync(path.join(outDir, "2025-07-21.md"), "utf8");
-		const ids = [...file.matchAll(/#(\d+) \u00b7/g)].map((x) => Number(x[1]));
-		assert.deepEqual(ids, [1, 2, 3]);
+		assert.ok(!/\u2265\d/.test(file) && !file.includes("score 9"));
+		assert.ok(printed.includes("\u22659/10"));
 	});
 
 	it("respects minScore", async () => {

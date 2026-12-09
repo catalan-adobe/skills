@@ -98,6 +98,9 @@ const COMMANDS = {
 	},
 
 	async digest(flags) {
+		if (flags.date !== undefined) {
+			die("--date was removed: digests now cover every unseen article and are named by publication day");
+		}
 		const dbPath = requireFlag(flags, "db");
 		const outDir = flags.out;
 		const minScore = flags.minScore ? Number(flags.minScore) : undefined;

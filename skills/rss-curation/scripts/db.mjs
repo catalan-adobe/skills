@@ -41,11 +41,20 @@ END;
 `;
 
 // Legacy digests render a Top Pick as "- **Link:** <id>" and an Also Noted entry as
-// "- **#N · title** (score) — feed · <id> · reason". Match each stored article against
-// the exact text the renderer wrote for it, so rationale text cannot mark another article.
-function wasShown(article, text, links) {
-	if (links.has(article.url)) return true;
-	return text.includes(`(${article.score}) \u2014 ${article.feed_name} \u00b7 ${article.url} \u00b7`);
+// "- **#N \u00b7 title** (score) \u2014 feed \u00b7 <id> \u00b7 reason". Entries are split on the
+// "- **#N \u00b7 " marker so wrapped headlines stay in one entry, and only the identifier
+// field is read: the score, feed, and rationale text are never interpreted.
+function shownIdentifiers(text, feedNames) {
+	const ids = new Set();
+	for (const m of text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)) ids.add(m[1]);
+	for (const entry of text.split(/^(?=- \*\*#\d+ \u00b7 )/m).slice(1)) {
+		const head = entry.match(/^- \*\*#\d+ \u00b7 [\s\S]*?\*\* \([\d.]+\) \u2014 /);
+		if (!head) continue;
+		const rest = entry.slice(head[0].length);
+		const feed = feedNames.find((f) => rest.startsWith(`${f} \u00b7 `));
+		if (feed !== undefined) ids.add(rest.slice(feed.length + 3).split(" \u00b7 ")[0].trim());
+	}
+	return ids;
 }
 
 function backfillDigested(db, dbPath) {
@@ -56,11 +65,12 @@ function backfillDigested(db, dbPath) {
 		.filter((f) => f.endsWith(".md"))
 		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
 		.join("\n");
-	const links = new Set([...text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)].map((m) => m[1]));
+	const rows = db.prepare("SELECT id, url, feed_name FROM articles").all();
+	const feedNames = [...new Set(rows.map((r) => r.feed_name))];
+	const shown = shownIdentifiers(text, feedNames);
 	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();
-	const rows = db.prepare("SELECT id, url, score, feed_name FROM articles").all();
-	for (const row of rows) if (wasShown(row, text, links)) mark.run(now, row.id);
+	for (const row of rows) if (shown.has(row.url)) mark.run(now, row.id);
 }
 
 function migrate(db, dbPath) {

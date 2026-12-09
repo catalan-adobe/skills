@@ -185,14 +185,16 @@ describe("db", () => {
 		const entries = [
 			{ url: `${A}/v1.2.10`, title: "top", feed: "F", score: 9, top: true },
 			{ url: `${A}/v1.2.1`, title: "prefix sibling", feed: "F", score: 9 },
-			{ url: `${A}/seen`, title: "Related \u00b7 ${A}/mentioned \u00b7 background", feed: "F", score: 6, reason: `Related \u00b7 ${A}/mentioned \u00b7 background` },
+			{ url: `${A}/seen`, title: "seen title", feed: "F", score: 6, reason: `Related \u00b7 ${A}/mentioned \u00b7 background \u00b7 see (6) \u2014 F \u00b7 ${A}/quoted \u00b7 x` },
+			{ url: `${A}/quoted`, title: "quoted", feed: "F", score: 6 },
+			{ url: `${A}/rescored`, title: "rescored", feed: "F", score: 6, dbScore: 8 },
 			{ url: `${A}/mentioned`, title: "mentioned", feed: "F", score: 6 },
 			{ url: `${A}/wrapped`, title: "Two\nline headline", feed: "Feed \u00b7 X", score: 6.5, reason: "why" },
 			{ url: "urn:uuid:1234", title: "guid", feed: "F", score: 6 },
 			{ url: "Bulletin number 17", title: "spaced guid", feed: "F", score: 9, top: true },
 			{ url: `${A}/new`, title: "new", feed: "F", score: 9 },
 		];
-		const shownUrls = new Set([`${A}/v1.2.10`, `${A}/seen`, `${A}/wrapped`, "urn:uuid:1234", "Bulletin number 17"]);
+		const shownUrls = new Set([`${A}/v1.2.10`, `${A}/seen`, `${A}/rescored`, `${A}/wrapped`, "urn:uuid:1234", "Bulletin number 17"]);
 		const md = entries
 			.filter((x) => shownUrls.has(x.url))
 			.map((x, i) =>
@@ -209,7 +211,7 @@ describe("db", () => {
 		for (const x of entries) {
 			insertArticle(old, { url: x.url, title: x.title, feedName: x.feed, feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
 		}
-		writeScores(old, entries.map((x) => ({ url: x.url, score: x.score, scoreReason: "r", tags: [] })));
+		writeScores(old, entries.map((x) => ({ url: x.url, score: x.dbScore ?? x.score, scoreReason: "r", tags: [] })));
 		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
 		old.close();
 
@@ -217,7 +219,7 @@ describe("db", () => {
 		const db = openDb(legacyDb);
 		assert.deepEqual(
 			getUndigested(db, 6).map((a) => a.url).sort(),
-			[`${A}/mentioned`, `${A}/new`, `${A}/v1.2.1`].sort(),
+			[`${A}/mentioned`, `${A}/new`, `${A}/quoted`, `${A}/v1.2.1`].sort(),
 		);
 		db.close();
 	});

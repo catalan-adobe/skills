@@ -41,34 +41,23 @@ function renderAlsoNoted(article, index) {
 	return `- **#${index + 1} \u00b7 ${article.title}** (${article.score}) \u2014 ${article.feed_name} \u00b7 ${article.url} \u00b7 ${reason}`;
 }
 
-function renderDigest(date, scored, minScore) {
-	const topPicks = scored.filter((a) => a.score >= TOP_THRESHOLD);
-	const alsoNoted = scored.filter((a) => a.score < TOP_THRESHOLD);
+function renderDigest(date, ranked, { show = ranked, label }) {
+	const rankOf = new Map(ranked.map((a, i) => [a.id, i]));
+	const shown = new Set(show.map((a) => a.id));
+	const topPicks = ranked.filter((a) => a.score >= TOP_THRESHOLD && shown.has(a.id));
+	const alsoNoted = ranked.filter((a) => a.score < TOP_THRESHOLD && shown.has(a.id));
 
-	const lines = [
-		`# RSS Digest \u2014 ${date}`,
-		"",
-		`> ${scored.length} articles at or above your relevance threshold (\u2265${minScore}/10)`,
-		"",
-	];
-
-	let idCounter = 0;
+	const lines = [`# RSS Digest \u2014 ${date}`, "", `> ${label(show.length)}`, ""];
 
 	if (topPicks.length > 0) {
 		lines.push("## \u2b50 Top Picks", "");
-		topPicks.forEach((a) => {
-			lines.push(renderTopPick(a, idCounter));
-			idCounter++;
-		});
+		topPicks.forEach((a) => lines.push(renderTopPick(a, rankOf.get(a.id))));
 		lines.push("---", "");
 	}
 
 	if (alsoNoted.length > 0) {
-		lines.push(`## Also Noted (score ${minScore}\u2013${TOP_THRESHOLD})`, "");
-		alsoNoted.forEach((a) => {
-			lines.push(renderAlsoNoted(a, idCounter));
-			idCounter++;
-		});
+		lines.push(`## Also Noted (score below ${TOP_THRESHOLD})`, "");
+		alsoNoted.forEach((a) => lines.push(renderAlsoNoted(a, rankOf.get(a.id))));
 		lines.push("", "---", "");
 	}
 
@@ -88,7 +77,8 @@ function groupByDay(articles) {
 	const days = new Map();
 	for (const article of articles) {
 		const day = publicationDay(article);
-		days.set(day, [...(days.get(day) ?? []), article]);
+		if (!days.has(day)) days.set(day, []);
+		days.get(day).push(article);
 	}
 	return days;
 }
@@ -109,11 +99,17 @@ export function generateDigest(dbPath, options = {}) {
 		const batch = groupByDay(getUndigested(db, minScore));
 		const results = {};
 		for (const [day, articles] of batch) {
-			results[day] = renderDigest(day, articles, minScore);
+			const ranked = [...getDigestedOnDay(db, day), ...articles].sort(byScoreThenDate);
+			results[day] = renderDigest(day, ranked, {
+				show: articles,
+				label: (n) => `${n} new articles at or above your relevance threshold (\u2265${minScore}/10)`,
+			});
 			if (!options.outDir) continue;
-			const all = [...getDigestedOnDay(db, day), ...articles].sort(byScoreThenDate);
 			fs.mkdirSync(options.outDir, { recursive: true });
-			fs.writeFileSync(path.join(options.outDir, `${day}.md`), renderDigest(day, all, minScore));
+			fs.writeFileSync(
+				path.join(options.outDir, `${day}.md`),
+				renderDigest(day, ranked, { label: (n) => `${n} articles digested for this day` }),
+			);
 		}
 		markDigested(db, [...batch.values()].flat().map((a) => a.id));
 		return results;
