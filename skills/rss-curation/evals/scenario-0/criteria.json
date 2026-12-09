@@ -54,7 +54,7 @@
     },
     {
       "name": "digest subcommand",
-      "description": "Script invokes `node rss-feed.mjs digest` with `--db`, `--date`, and `--out` flags",
+      "description": "Script invokes `node rss-feed.mjs digest` with `--db` and `--out` flags",
       "max_score": 8
     },
     {
