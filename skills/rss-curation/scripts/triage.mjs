@@ -2,7 +2,7 @@ import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
 const MIN_TITLE_LEN = 10;
-const PRERELEASE = /(^|[-.\s_])(alpha|beta|rc|nightly|canary)(?![a-z])/i;
+const PRERELEASE = /(^|[-.\s_/])(alpha|beta|rc|nightly|canary)(?![a-z])/i;
 const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
 export function urlKey(raw) {
@@ -20,14 +20,19 @@ export function urlKey(raw) {
 	}
 }
 
+const TAG_ROUTES = [/\/-\/releases\/(.+?)\/?$/, /\/releases\/tag\/(.+?)\/?$/, /\/tag\/(.+?)\/?$/];
+
 function releaseTag(url) {
 	try {
-		const path = decodeURIComponent(new URL(url).pathname);
-		const m = path.match(/\/(?:releases\/(?:tag\/)?|tag\/)(.+?)\/?$/);
-		return m ? m[1] : "";
+		const pathname = decodeURIComponent(new URL(url).pathname);
+		for (const route of TAG_ROUTES) {
+			const m = pathname.match(route);
+			if (m) return m[1];
+		}
 	} catch {
 		return "";
 	}
+	return "";
 }
 
 export function isPrerelease(title, url) {
@@ -36,8 +41,9 @@ export function isPrerelease(title, url) {
 
 export function titleKey(title) {
 	const key = (title || "")
+		.normalize("NFC")
 		.toLowerCase()
-		.replace(/[^\p{L}\p{N}+#]+/gu, " ")
+		.replace(/[^\p{L}\p{M}\p{N}+#]+/gu, " ")
 		.trim();
 	return key.length >= MIN_TITLE_LEN ? key : null;
 }

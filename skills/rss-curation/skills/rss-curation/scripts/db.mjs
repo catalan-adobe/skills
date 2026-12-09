@@ -40,32 +40,27 @@ CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE ON articles BEGIN
 END;
 `;
 
-// Top Picks: "- **Link:** <id>"; Also Noted: "- **#N · title** (score) — feed · <id> · reason"
-function shownIdentifiers(markdown) {
-	const ids = [];
-	for (const line of markdown.split("\n")) {
-		const link = line.match(/^- \*\*Link:\*\* (\S+)\s*$/);
-		const noted = line.match(/^- \*\*#\d+ \u00b7 .*\*\*.* \u2014 .* \u00b7 (\S+) \u00b7 /);
-		if (link) ids.push(link[1]);
-		else if (noted) ids.push(noted[1]);
-	}
-	return ids;
+// Legacy digests render a Top Pick as "- **Link:** <id>" and an Also Noted entry as
+// "- **#N · title** (score) — feed · <id> · reason". Match each stored article against
+// the exact text the renderer wrote for it, so rationale text cannot mark another article.
+function wasShown(article, text, links) {
+	if (links.has(article.url)) return true;
+	return text.includes(`(${article.score}) \u2014 ${article.feed_name} \u00b7 ${article.url} \u00b7`);
 }
 
 function backfillDigested(db, dbPath) {
 	const dir = path.join(path.dirname(path.resolve(dbPath)), "digests");
 	if (!fs.existsSync(dir)) return;
-	const shown = new Set(
-		fs
-			.readdirSync(dir)
-			.filter((f) => f.endsWith(".md"))
-			.flatMap((f) => shownIdentifiers(fs.readFileSync(path.join(dir, f), "utf8"))),
-	);
+	const text = fs
+		.readdirSync(dir)
+		.filter((f) => f.endsWith(".md"))
+		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
+		.join("\n");
+	const links = new Set([...text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)].map((m) => m[1]));
 	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();
-	for (const { id, url } of db.prepare("SELECT id, url FROM articles").all()) {
-		if (shown.has(url)) mark.run(now, id);
-	}
+	const rows = db.prepare("SELECT id, url, score, feed_name FROM articles").all();
+	for (const row of rows) if (wasShown(row, text, links)) mark.run(now, row.id);
 }
 
 function migrate(db, dbPath) {

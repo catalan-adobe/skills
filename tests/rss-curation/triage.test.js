@@ -44,7 +44,7 @@ test("triage drops stale and duplicates, auto-scores releases", () => {
 	add("https://hn.com/1", "A reasonably long article title here", "f2", now);
 	add("https://a.com/old", "Some old unrelated article title text", "f1", old);
 	add("https://gh.com/r/1", "v1.0.0", "rel", now);
-	add("https://gh.com/s/1", "v1.0.0", "rel", now);
+	add("https://gh.com/o/r/releases/tag/s1", "v1.0.0", "rel", now);
 	add("https://gh.com/s/2", "0.2.0-alpha.3", "rel", now);
 	db.close();
 	const cfg = { feeds: [{ url: "rel", tier: "release" }, { url: "f1" }, { url: "f2", tier: "aggregator" }] };
@@ -82,9 +82,9 @@ test("same-feed recurring headline is not a duplicate; cross-feed is", () => {
 test("prerelease detection covers rc1 and tag URLs, not stable releases", () => {
 	const { scores } = run(
 		[
-			{ url: "https://gh.com/r/tag/v4.0.0-rc1", title: "v4.0.0-rc1", feedUrl: "rel" },
-			{ url: "https://gh.com/r/tag/v4.0.0-beta.2", title: "Big release notes", feedUrl: "rel" },
-			{ url: "https://gh.com/r/tag/v4.0.0", title: "v4.0.0", feedUrl: "rel" },
+			{ url: "https://gh.com/o/r/releases/tag/v4.0.0-rc1", title: "v4.0.0-rc1", feedUrl: "rel" },
+			{ url: "https://gh.com/o/r/releases/tag/v4.0.0-beta.2", title: "Big release notes", feedUrl: "rel" },
+			{ url: "https://gh.com/o/r/releases/tag/v4.0.0", title: "v4.0.0", feedUrl: "rel" },
 		],
 		{ feeds: [{ url: "rel", tier: "release" }] },
 	);
@@ -132,4 +132,22 @@ test("isPrerelease reads tags from gitlab and namespaced release routes", () => 
 	assert.equal(isPrerelease(title, "https://gitlab.com/g/p/-/releases/v2.0.0-rc1"), true);
 	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/pkg/v2.0.0-rc1"), true);
 	assert.equal(isPrerelease(title, "https://gitlab.com/g/widget-beta-tools/-/releases/v2.0.0"), false);
+});
+
+test("isPrerelease handles repos named releases, channel tags and gitlab subgroups", () => {
+	const title = "Release notes";
+	assert.equal(isPrerelease(title, "https://github.com/org/releases/releases/tag/nightly"), true);
+	assert.equal(isPrerelease(title, "https://github.com/org/r/releases/tag/pkg/nightly"), true);
+	assert.equal(isPrerelease(title, "https://gitlab.com/group/releases/widget-beta-tools/-/releases/v2.0.0"), false);
+});
+
+test("titles that differ only by combining marks are not duplicates", () => {
+	const { scores } = run(
+		[
+			{ url: "https://a.com/1", title: "\u0928\u092F\u093E \u092A\u0941\u0932 \u0915\u092C \u0916\u0941\u0932\u0947\u0917\u093E", feedUrl: "f1" },
+			{ url: "https://b.com/2", title: "\u0928\u092F\u093E \u092A\u0942\u0932 \u0915\u092C \u0916\u0941\u0932\u0947\u0917\u093E", feedUrl: "f2" },
+		],
+		{ feeds: [{ url: "f1" }, { url: "f2" }] },
+	);
+	assert.deepEqual(scores.map((s) => s.score), [null, null]);
 });

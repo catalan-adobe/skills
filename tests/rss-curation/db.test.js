@@ -178,31 +178,47 @@ describe("db", () => {
 		db.close();
 	});
 
-	it("upgrade backfills digested_at by exact URL, not prefix", async () => {
+	it("upgrade backfills digested_at from the legacy digest format", async () => {
 		const legacy = path.join(tmpDir, "legacy");
 		fs.mkdirSync(path.join(legacy, "digests"), { recursive: true });
-		fs.writeFileSync(
-			path.join(legacy, "digests", "2025-01-01.md"),
-			"- **Link:** https://example.com/v1.2.10\n- **Why:** see also https://example.com/mentioned\n" +
-				"- **#2 \u00b7 T** (6) \u2014 F \u00b7 https://example.com/seen \u00b7 why\n" +
-				"- **#3 \u00b7 G** (6) \u2014 F \u00b7 urn:uuid:1234 \u00b7 why\n",
-		);
+		const A = "https://example.com";
+		const entries = [
+			{ url: `${A}/v1.2.10`, title: "top", feed: "F", score: 9, top: true },
+			{ url: `${A}/v1.2.1`, title: "prefix sibling", feed: "F", score: 9 },
+			{ url: `${A}/seen`, title: "Related \u00b7 ${A}/mentioned \u00b7 background", feed: "F", score: 6, reason: `Related \u00b7 ${A}/mentioned \u00b7 background` },
+			{ url: `${A}/mentioned`, title: "mentioned", feed: "F", score: 6 },
+			{ url: `${A}/wrapped`, title: "Two\nline headline", feed: "Feed \u00b7 X", score: 6.5, reason: "why" },
+			{ url: "urn:uuid:1234", title: "guid", feed: "F", score: 6 },
+			{ url: "Bulletin number 17", title: "spaced guid", feed: "F", score: 9, top: true },
+			{ url: `${A}/new`, title: "new", feed: "F", score: 9 },
+		];
+		const shownUrls = new Set([`${A}/v1.2.10`, `${A}/seen`, `${A}/wrapped`, "urn:uuid:1234", "Bulletin number 17"]);
+		const md = entries
+			.filter((x) => shownUrls.has(x.url))
+			.map((x, i) =>
+				x.top
+					? `### #${i + 1} \u00b7 ${x.title} (${x.score})\n\n- **Source:** ${x.feed} \u00b7 1d ago\n- **Why:** ${x.reason ?? "r"}\n- **Link:** ${x.url}\n`
+					: `- **#${i + 1} \u00b7 ${x.title}** (${x.score}) \u2014 ${x.feed} \u00b7 ${x.url} \u00b7 ${x.reason ?? "r"}`,
+			)
+			.join("\n");
+		fs.writeFileSync(path.join(legacy, "digests", "2025-01-01.md"), md + "\n");
+
 		const legacyDb = path.join(legacy, "feeds.db");
 		const { openDb: open, insertArticle, writeScores } = await loadDb();
-		const names = ["v1.2.10", "v1.2.1", "seen", "new", "mentioned"];
 		const old = open(legacyDb);
-		for (const n of names) {
-			insertArticle(old, { url: `https://example.com/${n}`, title: n, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		for (const x of entries) {
+			insertArticle(old, { url: x.url, title: x.title, feedName: x.feed, feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
 		}
-		writeScores(old, names.map((n) => ({ url: `https://example.com/${n}`, score: 9, scoreReason: "r", tags: [] })));
+		writeScores(old, entries.map((x) => ({ url: x.url, score: x.score, scoreReason: "r", tags: [] })));
 		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
-		insertArticle(old, { url: "urn:uuid:1234", title: "guid", feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
-		writeScores(old, [{ url: "urn:uuid:1234", score: 9, scoreReason: "r", tags: [] }]);
 		old.close();
 
 		const { openDb, getUndigested } = await loadDb();
 		const db = openDb(legacyDb);
-		assert.deepEqual(getUndigested(db, 6).map((a) => a.title).sort(), ["mentioned", "new", "v1.2.1"]);
+		assert.deepEqual(
+			getUndigested(db, 6).map((a) => a.url).sort(),
+			[`${A}/mentioned`, `${A}/new`, `${A}/v1.2.1`].sort(),
+		);
 		db.close();
 	});
 });
