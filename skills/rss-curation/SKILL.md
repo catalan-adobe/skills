@@ -83,9 +83,11 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs triage \
 ```
 
 Tags each article with its feed's `tier`, then scores without the LLM:
-duplicates (same URL or title across feeds) and items older than
-`--max-age-days` (default 14) get 0; `tier: release` feeds get 7.
-Output: `{ stale, duplicate, release, remaining }`.
+duplicates (same URL, or same title in a different feed) and items older
+than `--max-age-days` (default 14) get 0. In `tier: release` feeds,
+pre-releases (alpha, beta, rc, nightly, canary in the title or URL) get 0
+and other items get 7.
+Output: `{ stale, duplicate, prerelease, release, remaining }`.
 
 Set `tier` per feed in `config.yaml` (`release`, `curated` (default),
 `aggregator`). When scoring in step 2, be strict with `aggregator`
@@ -150,7 +152,9 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs digest \
   --out "$DATA_DIR/digests"
 ```
 
-Includes every scored article at or above the threshold that no earlier digest has shown, then marks them as shown (`digested_at`). `--date` only names the output file. Present the digest to the user in conversation.
+Includes every scored article at or above the threshold that no earlier digest has shown, then marks them as shown (`digested_at`). `--date` only names the output file; a second digest on the same date
+is written to `<date>-2.md`, and so on. On upgrade, articles listed in
+existing `digests/*.md` files count as already shown. Present the digest to the user in conversation.
 
 ## Mode: Search
 

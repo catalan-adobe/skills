@@ -4,7 +4,18 @@ import { urlKey, titleKey, triage } from "../../skills/rss-curation/scripts/tria
 import { openDb, insertArticle } from "../../skills/rss-curation/scripts/db.mjs";
 
 test("urlKey ignores www, query, trailing slash", () => {
-	assert.equal(urlKey("https://www.A.com/x/?utm=1"), urlKey("https://a.com/x"));
+	assert.equal(urlKey("https://www.A.com/x/?utm_source=1"), urlKey("https://a.com/x"));
+});
+
+test("urlKey keeps identity query params, drops tracking ones", () => {
+	assert.notEqual(
+		urlKey("https://youtube.com/watch?v=AAA"),
+		urlKey("https://youtube.com/watch?v=BBB"),
+	);
+	assert.equal(
+		urlKey("https://youtube.com/watch?v=AAA&utm_source=x"),
+		urlKey("https://youtube.com/watch?v=AAA"),
+	);
 });
 
 test("titleKey skips short titles", () => {
@@ -28,4 +39,43 @@ test("triage drops stale and duplicates, auto-scores releases", () => {
 	const cfg = { feeds: [{ url: "rel", tier: "release" }, { url: "f1" }, { url: "f2", tier: "aggregator" }] };
 	const s = triage(path, cfg);
 	assert.deepEqual(s, { stale: 1, duplicate: 1, prerelease: 1, release: 2, remaining: 1 });
+});
+
+function run(articles, cfg, opts) {
+	const path = `/tmp/triage-${process.pid}-${Math.random()}.db`;
+	const db = openDb(path);
+	for (const a of articles) {
+		insertArticle(db, { feedName: a.feedUrl, publishedAt: new Date().toISOString(), ...a });
+	}
+	db.close();
+	const stats = triage(path, cfg, opts);
+	const out = openDb(path);
+	const scores = out.prepare("SELECT title, score FROM articles ORDER BY id").all();
+	out.close();
+	return { stats, scores };
+}
+
+test("same-feed recurring headline is not a duplicate; cross-feed is", () => {
+	const title = "Weekly roundup of everything new";
+	const { scores } = run(
+		[
+			{ url: "https://a.com/1", title, feedUrl: "f1" },
+			{ url: "https://a.com/2", title, feedUrl: "f1" },
+			{ url: "https://b.com/3", title, feedUrl: "f2" },
+		],
+		{ feeds: [{ url: "f1" }, { url: "f2" }] },
+	);
+	assert.deepEqual(scores.map((s) => s.score), [null, null, 0]);
+});
+
+test("prerelease detection covers rc1 and tag URLs, not stable releases", () => {
+	const { scores } = run(
+		[
+			{ url: "https://gh.com/r/tag/v4.0.0-rc1", title: "v4.0.0-rc1", feedUrl: "rel" },
+			{ url: "https://gh.com/r/tag/v4.0.0-beta.2", title: "Big release notes", feedUrl: "rel" },
+			{ url: "https://gh.com/r/tag/v4.0.0", title: "v4.0.0", feedUrl: "rel" },
+		],
+		{ feeds: [{ url: "rel", tier: "release" }] },
+	);
+	assert.deepEqual(scores.map((s) => s.score), [0, 0, 7]);
 });

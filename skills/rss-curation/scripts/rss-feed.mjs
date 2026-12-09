@@ -76,6 +76,9 @@ const COMMANDS = {
 	async triage(flags) {
 		const config = yaml.load(fs.readFileSync(requireFlag(flags, "config"), "utf8"));
 		const maxAgeDays = flags.maxAgeDays ? Number(flags.maxAgeDays) : undefined;
+		if (maxAgeDays !== undefined && !(Number.isFinite(maxAgeDays) && maxAgeDays >= 0)) {
+			die("--max-age-days must be a number >= 0");
+		}
 		console.log(JSON.stringify(triage(requireFlag(flags, "db"), config, { maxAgeDays }), null, 2));
 	},
 
@@ -93,6 +96,7 @@ const COMMANDS = {
 	async digest(flags) {
 		const dbPath = requireFlag(flags, "db");
 		const date = flags.date || new Date().toISOString().slice(0, 10);
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) die("--date must be YYYY-MM-DD");
 		const outDir = flags.out;
 		const minScore = flags.minScore ? Number(flags.minScore) : undefined;
 		const md = generateDigest(dbPath, date, { outDir, minScore });

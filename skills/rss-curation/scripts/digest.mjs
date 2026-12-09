@@ -82,6 +82,14 @@ function renderDigest(date, scored, minScore) {
 	return lines.join("\n");
 }
 
+function freeFilePath(outDir, date) {
+	let candidate = path.join(outDir, `${date}.md`);
+	for (let n = 2; fs.existsSync(candidate); n++) {
+		candidate = path.join(outDir, `${date}-${n}.md`);
+	}
+	return candidate;
+}
+
 export function generateDigest(dbPath, date, options = {}) {
 	const minScore = options.minScore ?? DEFAULT_MIN_SCORE;
 	const db = openDb(dbPath);
@@ -91,7 +99,7 @@ export function generateDigest(dbPath, date, options = {}) {
 		const md = renderDigest(date, articles, minScore);
 		if (options.outDir) {
 			fs.mkdirSync(options.outDir, { recursive: true });
-			fs.writeFileSync(path.join(options.outDir, `${date}.md`), md);
+			fs.writeFileSync(freeFilePath(options.outDir, date), md);
 		}
 		markDigested(db, articles.map((a) => a.id));
 		return md;

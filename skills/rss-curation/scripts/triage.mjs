@@ -2,13 +2,19 @@ import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
 const MIN_TITLE_LEN = 25;
-const PRERELEASE = /[-.\s](alpha|beta|rc|nightly|canary)\b/i;
+const PRERELEASE = /[-.\s_](alpha|beta|rc|nightly|canary)(?![a-z])/i;
+const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref$|ref_src$)/i;
 
 export function urlKey(raw) {
 	try {
 		const u = new URL(raw);
 		const host = u.hostname.replace(/^www\./, "");
-		return `${host}${u.pathname.replace(/\/+$/, "")}`.toLowerCase();
+		const query = [...u.searchParams]
+			.filter(([k]) => !TRACKING_PARAM.test(k))
+			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.map(([k, v]) => `${k}=${v}`)
+			.join("&");
+		return `${host}${u.pathname.replace(/\/+$/, "")}${query ? `?${query}` : ""}`;
 	} catch {
 		return raw;
 	}
@@ -35,8 +41,10 @@ export function triage(dbPath, config, { maxAgeDays = 14 } = {}) {
 	try {
 		ensureTierColumn(db);
 		const tiers = new Map((config.feeds || []).map((f) => [f.url, f.tier || "curated"]));
-		const setTier = db.prepare("UPDATE articles SET tier = ? WHERE feed_url = ?");
-		for (const [url, tier] of tiers) setTier.run(tier, url);
+		const setTier = db.prepare(
+			"UPDATE articles SET tier = ? WHERE feed_url = ? AND tier IS NOT ?",
+		);
+		for (const [url, tier] of tiers) setTier.run(tier, url, tier);
 
 		const cutoff = new Date(Date.now() - maxAgeDays * 86_400_000).toISOString();
 		const rows = db.prepare("SELECT * FROM articles ORDER BY id").all();
@@ -44,20 +52,23 @@ export function triage(dbPath, config, { maxAgeDays = 14 } = {}) {
 		const stats = { stale: 0, duplicate: 0, prerelease: 0, release: 0, remaining: 0 };
 
 		for (const a of rows) {
-			const keys = [`u:${urlKey(a.url)}`];
+			const uk = `u:${urlKey(a.url)}`;
 			const tk = a.tier === "release" ? null : titleKey(a.title);
-			if (tk) keys.push(`t:${tk}`);
-			const dupOf = keys.map((k) => seen.get(k)).find((id) => id != null);
-			for (const k of keys) if (!seen.has(k)) seen.set(k, a.id);
+			const titleHit = tk ? seen.get(`t:${tk}`) : undefined;
+			const sameFeed = titleHit?.feed === a.feed_url;
+			const dupOf = seen.get(uk) ?? (sameFeed ? undefined : titleHit);
+			const me = { id: a.id, feed: a.feed_url };
+			if (!seen.has(uk)) seen.set(uk, me);
+			if (tk && !seen.has(`t:${tk}`)) seen.set(`t:${tk}`, me);
 			if (a.score != null) continue;
 
 			if (dupOf != null) {
-				setScore(db, a.id, 0, `duplicate of #${dupOf}`);
+				setScore(db, a.id, 0, `duplicate of #${dupOf.id}`);
 				stats.duplicate++;
 			} else if (a.published_at && a.published_at < cutoff) {
 				setScore(db, a.id, 0, `older than ${maxAgeDays} days`);
 				stats.stale++;
-			} else if (a.tier === "release" && PRERELEASE.test(a.title)) {
+			} else if (a.tier === "release" && PRERELEASE.test(`${a.title} ${a.url}`)) {
 				setScore(db, a.id, 0, "pre-release");
 				stats.prerelease++;
 			} else if (a.tier === "release") {

@@ -106,6 +106,22 @@ describe("digest", () => {
 		assert.ok(!fs.existsSync(path.join(outDir, "2026-01-03.md")));
 	});
 
+	it("keeps both batches when two digests share a date", async () => {
+		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
+		const { openDb, insertArticle, writeScores } = await import(`${DB_MOD}?t=${Date.now()}`);
+		generateDigest(dbPath, "2026-01-02", { outDir });
+		const db = openDb(dbPath);
+		insertArticle(db, { url: "https://example.com/late", title: "Late Arrival", feedName: "F", feedUrl: "f", publishedAt: "2026-01-02T20:00:00Z" });
+		writeScores(db, [{ url: "https://example.com/late", score: 8, scoreReason: "r", tags: [] }]);
+		db.close();
+
+		const md = generateDigest(dbPath, "2026-01-02", { outDir });
+
+		assert.ok(md.includes("Late Arrival") && !md.includes("Top Pick Article"));
+		assert.ok(fs.readFileSync(path.join(outDir, "2026-01-02.md"), "utf8").includes("Top Pick Article"));
+		assert.ok(fs.readFileSync(path.join(outDir, "2026-01-02-2.md"), "utf8").includes("Late Arrival"));
+	});
+
 	it("respects minScore", async () => {
 		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
 		const md = generateDigest(dbPath, "2026-01-02", { outDir, minScore: 9 });

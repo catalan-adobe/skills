@@ -177,4 +177,24 @@ describe("db", () => {
 		assert.equal(getUndigested(db, 6).length, 0);
 		db.close();
 	});
+
+	it("upgrade backfills digested_at from existing digest files", async () => {
+		const legacy = path.join(tmpDir, "legacy");
+		fs.mkdirSync(path.join(legacy, "digests"), { recursive: true });
+		fs.writeFileSync(path.join(legacy, "digests", "2025-01-01.md"), "- https://example.com/seen\n");
+		const legacyDb = path.join(legacy, "feeds.db");
+		const { openDb: open, insertArticle, writeScores } = await loadDb();
+		const old = open(legacyDb);
+		for (const name of ["seen", "new"]) {
+			insertArticle(old, { url: `https://example.com/${name}`, title: name, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		}
+		writeScores(old, ["seen", "new"].map((n) => ({ url: `https://example.com/${n}`, score: 9, scoreReason: "r", tags: [] })));
+		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
+		old.close();
+
+		const { openDb, getUndigested } = await loadDb();
+		const db = openDb(legacyDb);
+		assert.deepEqual(getUndigested(db, 6).map((a) => a.title), ["new"]);
+		db.close();
+	});
 });

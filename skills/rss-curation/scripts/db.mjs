@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import Database from "better-sqlite3";
 
 const SCHEMA = `
@@ -38,10 +40,26 @@ CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE ON articles BEGIN
 END;
 `;
 
-function migrate(db) {
+function backfillDigested(db, dbPath) {
+	const dir = path.join(path.dirname(path.resolve(dbPath)), "digests");
+	if (!fs.existsSync(dir)) return;
+	const shown = fs
+		.readdirSync(dir)
+		.filter((f) => f.endsWith(".md"))
+		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
+		.join("\n");
+	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
+	const now = new Date().toISOString();
+	for (const { id, url } of db.prepare("SELECT id, url FROM articles").all()) {
+		if (shown.includes(url)) mark.run(now, id);
+	}
+}
+
+function migrate(db, dbPath) {
 	const cols = db.pragma("table_info(articles)").map((c) => c.name);
 	if (!cols.includes("digested_at")) {
 		db.exec("ALTER TABLE articles ADD COLUMN digested_at TEXT");
+		backfillDigested(db, dbPath);
 	}
 	if (!cols.includes("starred")) {
 		db.exec("ALTER TABLE articles ADD COLUMN starred INTEGER DEFAULT 0");
@@ -52,7 +70,7 @@ export function openDb(dbPath) {
 	const db = new Database(dbPath);
 	db.pragma("journal_mode = WAL");
 	db.exec(SCHEMA);
-	migrate(db);
+	migrate(db, dbPath);
 	return db;
 }
 

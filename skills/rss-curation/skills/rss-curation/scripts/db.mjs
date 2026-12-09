@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import Database from "better-sqlite3";
 
 const SCHEMA = `
@@ -38,8 +40,27 @@ CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE ON articles BEGIN
 END;
 `;
 
-function migrate(db) {
+function backfillDigested(db, dbPath) {
+	const dir = path.join(path.dirname(path.resolve(dbPath)), "digests");
+	if (!fs.existsSync(dir)) return;
+	const shown = fs
+		.readdirSync(dir)
+		.filter((f) => f.endsWith(".md"))
+		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
+		.join("\n");
+	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
+	const now = new Date().toISOString();
+	for (const { id, url } of db.prepare("SELECT id, url FROM articles").all()) {
+		if (shown.includes(url)) mark.run(now, id);
+	}
+}
+
+function migrate(db, dbPath) {
 	const cols = db.pragma("table_info(articles)").map((c) => c.name);
+	if (!cols.includes("digested_at")) {
+		db.exec("ALTER TABLE articles ADD COLUMN digested_at TEXT");
+		backfillDigested(db, dbPath);
+	}
 	if (!cols.includes("starred")) {
 		db.exec("ALTER TABLE articles ADD COLUMN starred INTEGER DEFAULT 0");
 	}
@@ -49,7 +70,7 @@ export function openDb(dbPath) {
 	const db = new Database(dbPath);
 	db.pragma("journal_mode = WAL");
 	db.exec(SCHEMA);
-	migrate(db);
+	migrate(db, dbPath);
 	return db;
 }
 
@@ -157,21 +178,18 @@ export function getFeedbackStats(db) {
 	return { ups, downs };
 }
 
-export function getArticlesByFetchDate(db, date, minScore) {
-	if (minScore != null) {
-		return db
-			.prepare(
-				`SELECT * FROM articles
-         WHERE fetched_at LIKE ? AND score >= ?
-         ORDER BY score DESC`,
-			)
-			.all(`${date}%`, minScore);
-	}
+export function getUndigested(db, minScore) {
 	return db
 		.prepare(
 			`SELECT * FROM articles
-       WHERE fetched_at LIKE ?
-       ORDER BY score DESC NULLS LAST`,
+       WHERE digested_at IS NULL AND score >= ?
+       ORDER BY score DESC, published_at DESC`,
 		)
-		.all(`${date}%`);
+		.all(minScore);
+}
+
+export function markDigested(db, ids) {
+	const stmt = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
+	const now = new Date().toISOString();
+	db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
 }
