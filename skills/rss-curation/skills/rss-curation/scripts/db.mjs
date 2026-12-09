@@ -198,6 +198,16 @@ export function getUndigested(db, minScore) {
 		.all(minScore);
 }
 
+export function getDigestedOnDay(db, day) {
+	return db
+		.prepare(
+			`SELECT * FROM articles
+       WHERE digested_at IS NOT NULL
+         AND substr(COALESCE(published_at, fetched_at), 1, 10) = ?`,
+		)
+		.all(day);
+}
+
 export function markDigested(db, ids) {
 	const stmt = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();

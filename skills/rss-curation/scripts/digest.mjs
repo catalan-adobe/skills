@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { openDb, getUndigested, markDigested } from "./db.mjs";
+import { openDb, getUndigested, getDigestedOnDay, markDigested } from "./db.mjs";
 
 const TOP_THRESHOLD = 7;
 const DEFAULT_MIN_SCORE = 6;
@@ -43,14 +43,12 @@ function renderAlsoNoted(article, index) {
 
 function renderDigest(date, scored, minScore) {
 	const topPicks = scored.filter((a) => a.score >= TOP_THRESHOLD);
-	const alsoNoted = scored.filter(
-		(a) => a.score >= minScore && a.score < TOP_THRESHOLD,
-	);
+	const alsoNoted = scored.filter((a) => a.score < TOP_THRESHOLD);
 
 	const lines = [
 		`# RSS Digest \u2014 ${date}`,
 		"",
-		`> ${scored.length} new articles at or above your relevance threshold (\u2265${minScore}/10)`,
+		`> ${scored.length} articles at or above your relevance threshold (\u2265${minScore}/10)`,
 		"",
 	];
 
@@ -82,27 +80,43 @@ function renderDigest(date, scored, minScore) {
 	return lines.join("\n");
 }
 
-function freeFilePath(outDir, date) {
-	let candidate = path.join(outDir, `${date}.md`);
-	for (let n = 2; fs.existsSync(candidate); n++) {
-		candidate = path.join(outDir, `${date}-${n}.md`);
-	}
-	return candidate;
+function publicationDay(article) {
+	return (article.published_at || article.fetched_at).slice(0, 10);
 }
 
-export function generateDigest(dbPath, date, options = {}) {
+function groupByDay(articles) {
+	const days = new Map();
+	for (const article of articles) {
+		const day = publicationDay(article);
+		days.set(day, [...(days.get(day) ?? []), article]);
+	}
+	return days;
+}
+
+function byScoreThenDate(a, b) {
+	return b.score - a.score || (b.published_at ?? "").localeCompare(a.published_at ?? "");
+}
+
+/**
+ * Digest every scored article above the threshold that no earlier digest showed.
+ * Files are named by publication day; a late arrival is merged into its day's file.
+ * Returns { day: markdown } holding only the new articles.
+ */
+export function generateDigest(dbPath, options = {}) {
 	const minScore = options.minScore ?? DEFAULT_MIN_SCORE;
 	const db = openDb(dbPath);
 	try {
-		const articles = getUndigested(db, minScore);
-		if (articles.length === 0) return null;
-		const md = renderDigest(date, articles, minScore);
-		if (options.outDir) {
+		const batch = groupByDay(getUndigested(db, minScore));
+		const results = {};
+		for (const [day, articles] of batch) {
+			results[day] = renderDigest(day, articles, minScore);
+			if (!options.outDir) continue;
+			const all = [...getDigestedOnDay(db, day), ...articles].sort(byScoreThenDate);
 			fs.mkdirSync(options.outDir, { recursive: true });
-			fs.writeFileSync(freeFilePath(options.outDir, date), md);
+			fs.writeFileSync(path.join(options.outDir, `${day}.md`), renderDigest(day, all, minScore));
 		}
-		markDigested(db, articles.map((a) => a.id));
-		return md;
+		markDigested(db, [...batch.values()].flat().map((a) => a.id));
+		return results;
 	} finally {
 		db.close();
 	}

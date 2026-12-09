@@ -23,7 +23,7 @@ const USAGE = [
 	"  fetch      --config <path> --db <path>",
 	"  triage     --config <path> --db <path> [--max-age-days <n>]",
 	"  unscored   --db <path>",
-	"  digest     --db <path> [--date <YYYY-MM-DD>] [--out <dir>] [--min-score <n>]",
+	"  digest     --db <path> [--out <dir>] [--min-score <n>]",
 	"  search     --db <path> --query <text> [--limit <n>]",
 	"  feedback   --db <path> --url <url> --signal <+1|-1|up|down>",
 	"  star       --db <path> --url <url>",
@@ -99,12 +99,13 @@ const COMMANDS = {
 
 	async digest(flags) {
 		const dbPath = requireFlag(flags, "db");
-		const date = flags.date || new Date().toISOString().slice(0, 10);
-		if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) die("--date must be YYYY-MM-DD");
 		const outDir = flags.out;
 		const minScore = flags.minScore ? Number(flags.minScore) : undefined;
-		const md = generateDigest(dbPath, date, { outDir, minScore });
-		console.log(md ?? "No new articles above the threshold.");
+		const results = generateDigest(dbPath, { outDir, minScore });
+		const days = Object.keys(results).sort().reverse();
+		if (days.length === 0) console.log("No new articles above the threshold.");
+		for (const day of days) console.log(results[day]);
+		if (days.length > 1) console.log(`\n> Generated ${days.length} digests: ${days.join(", ")}`);
 	},
 
 	async search(flags) {
