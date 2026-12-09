@@ -40,6 +40,9 @@ END;
 
 function migrate(db) {
 	const cols = db.pragma("table_info(articles)").map((c) => c.name);
+	if (!cols.includes("digested_at")) {
+		db.exec("ALTER TABLE articles ADD COLUMN digested_at TEXT");
+	}
 	if (!cols.includes("starred")) {
 		db.exec("ALTER TABLE articles ADD COLUMN starred INTEGER DEFAULT 0");
 	}
@@ -157,21 +160,18 @@ export function getFeedbackStats(db) {
 	return { ups, downs };
 }
 
-export function getArticlesByFetchDate(db, date, minScore) {
-	if (minScore != null) {
-		return db
-			.prepare(
-				`SELECT * FROM articles
-         WHERE fetched_at LIKE ? AND score >= ?
-         ORDER BY score DESC`,
-			)
-			.all(`${date}%`, minScore);
-	}
+export function getUndigested(db, minScore) {
 	return db
 		.prepare(
 			`SELECT * FROM articles
-       WHERE fetched_at LIKE ?
-       ORDER BY score DESC NULLS LAST`,
+       WHERE digested_at IS NULL AND score >= ?
+       ORDER BY score DESC, published_at DESC`,
 		)
-		.all(`${date}%`);
+		.all(minScore);
+}
+
+export function markDigested(db, ids) {
+	const stmt = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
+	const now = new Date().toISOString();
+	db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
 }

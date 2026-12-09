@@ -152,48 +152,29 @@ describe("db", () => {
 		db.close();
 	});
 
-	it("getArticlesByFetchDate filters by date and minimum score", async () => {
-		const { openDb, insertArticle, writeScores, getArticlesByFetchDate } =
+	it("getUndigested returns scored articles above minScore until marked digested", async () => {
+		const { openDb, insertArticle, writeScores, getUndigested, markDigested } =
 			await loadDb();
 		const db = openDb(dbPath);
-		insertArticle(db, {
-			url: "https://example.com/high",
-			title: "High Score",
-			feedName: "F",
-			feedUrl: "https://f.com/rss",
-			publishedAt: "2025-07-21T10:00:00Z",
-			summary: "high",
-		});
-		insertArticle(db, {
-			url: "https://example.com/low",
-			title: "Low Score",
-			feedName: "F",
-			feedUrl: "https://f.com/rss",
-			publishedAt: "2025-07-21T11:00:00Z",
-			summary: "low",
-		});
+		for (const name of ["high", "low", "unscored"]) {
+			insertArticle(db, {
+				url: `https://example.com/${name}`,
+				title: name,
+				feedName: "F",
+				feedUrl: "https://f.com/rss",
+				publishedAt: "2025-07-21T10:00:00Z",
+			});
+		}
 		writeScores(db, [
-			{
-				url: "https://example.com/high",
-				score: 8.5,
-				scoreReason: "very relevant",
-				tags: ["ai"],
-			},
-			{
-				url: "https://example.com/low",
-				score: 3.0,
-				scoreReason: "not relevant",
-				tags: ["crypto"],
-			},
+			{ url: "https://example.com/high", score: 8.5, scoreReason: "r", tags: [] },
+			{ url: "https://example.com/low", score: 3, scoreReason: "r", tags: [] },
 		]);
 
-		const today = new Date().toISOString().slice(0, 10);
-		const all = getArticlesByFetchDate(db, today);
-		assert.equal(all.length, 2);
+		const pending = getUndigested(db, 6);
+		assert.deepEqual(pending.map((a) => a.title), ["high"]);
 
-		const highOnly = getArticlesByFetchDate(db, today, 6);
-		assert.equal(highOnly.length, 1);
-		assert.equal(highOnly[0].title, "High Score");
+		markDigested(db, pending.map((a) => a.id));
+		assert.equal(getUndigested(db, 6).length, 0);
 		db.close();
 	});
 });

@@ -14,12 +14,14 @@ import {
 } from "./feedback.mjs";
 import { generateDigest } from "./digest.mjs";
 import { initDataDir } from "./setup.mjs";
+import { triage } from "./triage.mjs";
 
 const USAGE = [
 	"Usage: rss-feed.mjs <subcommand> [options]",
 	"",
 	"Subcommands:",
 	"  fetch      --config <path> --db <path>",
+	"  triage     --config <path> --db <path> [--max-age-days <n>]",
 	"  unscored   --db <path>",
 	"  digest     --db <path> --date <YYYY-MM-DD> [--out <dir>] [--min-score <n>]",
 	"  search     --db <path> --query <text> [--limit <n>]",
@@ -71,6 +73,12 @@ const COMMANDS = {
 		}
 	},
 
+	async triage(flags) {
+		const config = yaml.load(fs.readFileSync(requireFlag(flags, "config"), "utf8"));
+		const maxAgeDays = flags.maxAgeDays ? Number(flags.maxAgeDays) : undefined;
+		console.log(JSON.stringify(triage(requireFlag(flags, "db"), config, { maxAgeDays }), null, 2));
+	},
+
 	async unscored(flags) {
 		const dbPath = requireFlag(flags, "db");
 		const db = openDb(dbPath);
@@ -87,14 +95,8 @@ const COMMANDS = {
 		const date = flags.date || new Date().toISOString().slice(0, 10);
 		const outDir = flags.out;
 		const minScore = flags.minScore ? Number(flags.minScore) : undefined;
-		const results = generateDigest(dbPath, date, { outDir, minScore });
-		const dates = Object.keys(results).sort().reverse();
-		for (const d of dates) {
-			console.log(results[d]);
-		}
-		if (dates.length > 1) {
-			console.log(`\n> Generated ${dates.length} digests: ${dates.join(", ")}`);
-		}
+		const md = generateDigest(dbPath, date, { outDir, minScore });
+		console.log(md ?? "No new articles above the threshold.");
 	},
 
 	async search(flags) {

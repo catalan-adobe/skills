@@ -5,7 +5,10 @@ feeds:
   # - name: Simon Willison
   #   url: https://simonwillison.net/atom/everything/
   # - name: Chrome Blog
-  #   url: https://developer.chrome.com/blog/rss.xml
+  #   url: https://developer.chrome.com/static/blog/feed.xml
+  # - name: Some GitHub repo
+  #   url: https://github.com/owner/repo/releases.atom
+  #   tier: release   # release (auto-score 7), curated (default), aggregator (score strictly)
 
 settings:
   min_score: 6

@@ -78,15 +78,11 @@ describe("digest", () => {
 		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
-	it("generates markdown with top picks and also noted sections", async () => {
+	it("lists scored articles above the threshold, regardless of fetch date", async () => {
 		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
-		const today = new Date().toISOString().slice(0, 10);
-		const results = generateDigest(dbPath, today, { outDir });
+		const md = generateDigest(dbPath, "2026-01-02", { outDir });
 
-		// Articles published on 2025-07-21 → digest keyed by that date
-		const md = results["2025-07-21"];
-		assert.ok(md, "Expected a digest for publication date 2025-07-21");
-		assert.ok(md.includes("# RSS Digest"));
+		assert.ok(md.includes("# RSS Digest \u2014 2026-01-02"));
 		assert.ok(md.includes("Top Pick Article"));
 		assert.ok(md.includes("9.2"));
 		assert.ok(md.includes("Also Noted"));
@@ -94,15 +90,27 @@ describe("digest", () => {
 		assert.ok(!md.includes("Low Score Noise"));
 	});
 
-	it("writes digest file to outDir", async () => {
+	it("writes the digest file named by the given date", async () => {
 		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
-		const today = new Date().toISOString().slice(0, 10);
-		generateDigest(dbPath, today, { outDir });
+		generateDigest(dbPath, "2026-01-02", { outDir });
 
-		// File is named by publication date, not fetch date
-		const filePath = path.join(outDir, "2025-07-21.md");
-		assert.ok(fs.existsSync(filePath));
-		const content = fs.readFileSync(filePath, "utf8");
+		const content = fs.readFileSync(path.join(outDir, "2026-01-02.md"), "utf8");
 		assert.ok(content.includes("Top Pick Article"));
+	});
+
+	it("does not repeat articles already digested", async () => {
+		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
+		generateDigest(dbPath, "2026-01-02", { outDir });
+
+		assert.equal(generateDigest(dbPath, "2026-01-03", { outDir }), null);
+		assert.ok(!fs.existsSync(path.join(outDir, "2026-01-03.md")));
+	});
+
+	it("respects minScore", async () => {
+		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
+		const md = generateDigest(dbPath, "2026-01-02", { outDir, minScore: 9 });
+
+		assert.ok(md.includes("Top Pick Article"));
+		assert.ok(!md.includes("Also Noted Article"));
 	});
 });

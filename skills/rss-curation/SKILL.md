@@ -75,6 +75,22 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs fetch \
 Output: JSON with `{ total, new, articles }`. Report how many new articles.
 Supports RSS 2.0, Atom, and RSS 1.0 (RDF) feeds.
 
+### Step 1b: Triage (free, no LLM)
+
+```bash
+cd "$RSS_SCRIPTS" && node rss-feed.mjs triage \
+  --config "$DATA_DIR/config.yaml" --db "$DATA_DIR/feeds.db"
+```
+
+Tags each article with its feed's `tier`, then scores without the LLM:
+duplicates (same URL or title across feeds) and items older than
+`--max-age-days` (default 14) get 0; `tier: release` feeds get 7.
+Output: `{ stale, duplicate, release, remaining }`.
+
+Set `tier` per feed in `config.yaml` (`release`, `curated` (default),
+`aggregator`). When scoring in step 2, be strict with `aggregator`
+items (aim to keep ~10%) and lenient with `curated` ones.
+
 ### Step 2: Score unscored articles
 
 ```bash
@@ -134,7 +150,7 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs digest \
   --out "$DATA_DIR/digests"
 ```
 
-Present the digest to the user in conversation.
+Includes every scored article at or above the threshold that no earlier digest has shown, then marks them as shown (`digested_at`). `--date` only names the output file. Present the digest to the user in conversation.
 
 ## Mode: Search
 

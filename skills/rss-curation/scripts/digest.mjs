@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { openDb, getArticlesByFetchDate } from "./db.mjs";
+import { openDb, getUndigested, markDigested } from "./db.mjs";
 
 const TOP_THRESHOLD = 7;
 const DEFAULT_MIN_SCORE = 6;
@@ -41,22 +41,7 @@ function renderAlsoNoted(article, index) {
 	return `- **#${index + 1} \u00b7 ${article.title}** (${article.score}) \u2014 ${article.feed_name} \u00b7 ${article.url} \u00b7 ${reason}`;
 }
 
-function groupByPublishDate(articles) {
-	const groups = {};
-	for (const article of articles) {
-		const pubDate = (article.published_at || article.fetched_at || "").slice(
-			0,
-			10,
-		);
-		if (!pubDate) continue;
-		if (!groups[pubDate]) groups[pubDate] = [];
-		groups[pubDate].push(article);
-	}
-	return groups;
-}
-
-function renderDigest(date, articles, minScore) {
-	const scored = articles.filter((a) => a.score >= minScore);
+function renderDigest(date, scored, minScore) {
 	const topPicks = scored.filter((a) => a.score >= TOP_THRESHOLD);
 	const alsoNoted = scored.filter(
 		(a) => a.score >= minScore && a.score < TOP_THRESHOLD,
@@ -65,7 +50,7 @@ function renderDigest(date, articles, minScore) {
 	const lines = [
 		`# RSS Digest \u2014 ${date}`,
 		"",
-		`> ${articles.length} articles, ${scored.length} passed your relevance threshold (\u2265${minScore}/10)`,
+		`> ${scored.length} new articles at or above your relevance threshold (\u2265${minScore}/10)`,
 		"",
 	];
 
@@ -97,31 +82,19 @@ function renderDigest(date, articles, minScore) {
 	return lines.join("\n");
 }
 
-export function generateDigest(dbPath, fetchDate, options = {}) {
+export function generateDigest(dbPath, date, options = {}) {
 	const minScore = options.minScore ?? DEFAULT_MIN_SCORE;
-	const outDir = options.outDir;
 	const db = openDb(dbPath);
-
 	try {
-		const allArticles = getArticlesByFetchDate(db, fetchDate);
-		const byDate = groupByPublishDate(allArticles);
-		const dates = Object.keys(byDate).sort().reverse();
-		const results = {};
-
-		for (const date of dates) {
-			const aboveThreshold = byDate[date].filter((a) => a.score >= minScore);
-			if (aboveThreshold.length === 0) continue;
-
-			const md = renderDigest(date, byDate[date], minScore);
-			results[date] = md;
-
-			if (outDir) {
-				fs.mkdirSync(outDir, { recursive: true });
-				fs.writeFileSync(path.join(outDir, `${date}.md`), md);
-			}
+		const articles = getUndigested(db, minScore);
+		if (articles.length === 0) return null;
+		const md = renderDigest(date, articles, minScore);
+		if (options.outDir) {
+			fs.mkdirSync(options.outDir, { recursive: true });
+			fs.writeFileSync(path.join(options.outDir, `${date}.md`), md);
 		}
-
-		return results;
+		markDigested(db, articles.map((a) => a.id));
+		return md;
 	} finally {
 		db.close();
 	}
