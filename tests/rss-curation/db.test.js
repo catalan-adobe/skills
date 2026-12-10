@@ -357,4 +357,25 @@ describe("db", () => {
 		db.close();
 		assert.deepEqual(pending, ["nullurl", "other"]);
 	});
+
+	it("upgrade marks a base-rendered entry whose identifier is the literal null", async () => {
+		const legacy = fs.mkdtempSync(path.join(tmpDir, "up-"));
+		fs.mkdirSync(path.join(legacy, "digests"));
+		fs.writeFileSync(
+			path.join(legacy, "digests", "2025-01-01.md"),
+			"- **#1 \u00b7 nullurl** (6.5) \u2014 F \u00b7 null \u00b7 r\n",
+		);
+		const legacyDb = path.join(legacy, "feeds.db");
+		const { openDb, insertArticle, writeScores, getUndigested } = await loadDb();
+		const old = openDb(legacyDb);
+		insertArticle(old, { url: "other", title: "other", feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		writeScores(old, [{ url: "other", score: 6.5, scoreReason: "r", tags: [] }]);
+		old.exec("INSERT INTO articles (url, title, feed_name, feed_url, published_at, fetched_at, score) VALUES (NULL, 'nullurl', 'F', 'f', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z', 6.5)");
+		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
+		old.close();
+
+		const db = openDb(legacyDb);
+		assert.deepEqual(getUndigested(db, 6).map((a) => a.title), ["other"]);
+		db.close();
+	});
 });

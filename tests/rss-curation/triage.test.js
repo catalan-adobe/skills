@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import pathMod from "node:path";
+import { spawnSync } from "node:child_process";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { urlKey, titleKey, triage, isPrerelease } from "../../skills/rss-curation/scripts/triage.mjs";
@@ -204,6 +205,22 @@ const PRERELEASE_CASES = [
 	["Release", `${GH}v3.0.0-beta+build.42`, true],
 	["Release", `${GH}v3.0.0+build-beta.42`, false],
 	["Release", `${GH}v3.0.0+beta`, false],
+	// headline and tag on the same article: the tag names the package
+	["Release rc v1.2.8", `${GH}rc@1.2.8`, false],
+	["Release rc v1.2.8-rc.1", `${GH}rc@1.2.8-rc.1`, true],
+	// dated rolling builds, with and without a revision
+	["Release", `${GH}nightly-20250101`, true],
+	["Release", `${GH}nightly-20250101-abcd`, true],
+	["Release", `${GH}nightly-20250101-1a2b3c4`, true],
+	["Release", `${GH}nightly-20250101-xyzzy`, false],
+	// dot-separated pre-release suffixes
+	["Rails 8.0.0.rc1", `${GH}v8.0.0.rc1`, true],
+	["Rails 8.0.0", `${GH}v8.0.0`, false],
+	// namespaced tags with a scoped package
+	["Release", `${GH}@scope/widget/v2.0.0-rc.1`, true],
+	["Release", `${GH}@scope/widget/v2.0.0`, false],
+	["Release", `${GH}@scope/widget`, false],
+	["react@canary.4", BUILD, true],
 ];
 
 for (const [title, url, expected] of PRERELEASE_CASES) {
@@ -211,3 +228,20 @@ for (const [title, url, expected] of PRERELEASE_CASES) {
 		assert.equal(isPrerelease(title, url), expected);
 	});
 }
+
+test("isPrerelease stays fast on adversarial titles and tags", () => {
+	const mod = new URL("../../skills/rss-curation/scripts/triage.mjs", import.meta.url).href;
+	const script = `
+		import { isPrerelease } from ${JSON.stringify(mod)};
+		const B = "https://example.com/o/r/builds/1";
+		const G = "https://github.com/o/r/releases/tag/";
+		for (const n of [200, 20000]) {
+			isPrerelease("rc" + "1".repeat(n) + "x", B);
+			isPrerelease("Release", G + "nightly" + "1".repeat(n) + "x");
+			isPrerelease("Release", G + "nightly" + "-1".repeat(n) + "x");
+			isPrerelease("Release", G + "v1.0.0-rc" + ".1".repeat(n) + "x");
+		}`;
+	const res = spawnSync("node", ["--input-type=module", "-e", script], { timeout: 5000, encoding: "utf8" });
+	assert.equal(res.error, undefined, "classifier must not backtrack on publisher-controlled input");
+	assert.equal(res.status, 0, res.stderr);
+});
