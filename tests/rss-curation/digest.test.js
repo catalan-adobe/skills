@@ -78,31 +78,108 @@ describe("digest", () => {
 		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
-	it("generates markdown with top picks and also noted sections", async () => {
-		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
-		const today = new Date().toISOString().slice(0, 10);
-		const results = generateDigest(dbPath, today, { outDir });
+	const load = async () => ({
+		...(await import(`${DIGEST_MOD}?t=${Date.now()}`)),
+		...(await import(`${DB_MOD}?t=${Date.now()}`)),
+	});
+	const addScored = (m, article, score) => {
+		const db = m.openDb(dbPath);
+		m.insertArticle(db, { feedName: "F", feedUrl: "f", ...article });
+		m.writeScores(db, [{ url: article.url, score, scoreReason: "r", tags: [] }]);
+		db.close();
+	};
 
-		// Articles published on 2025-07-21 → digest keyed by that date
-		const md = results["2025-07-21"];
-		assert.ok(md, "Expected a digest for publication date 2025-07-21");
-		assert.ok(md.includes("# RSS Digest"));
-		assert.ok(md.includes("Top Pick Article"));
-		assert.ok(md.includes("9.2"));
-		assert.ok(md.includes("Also Noted"));
-		assert.ok(md.includes("Also Noted Article"));
-		assert.ok(!md.includes("Low Score Noise"));
+	it("groups by publication day and writes one file per day", async () => {
+		const m = await load();
+		addScored(m, { url: "https://example.com/other-day", title: "Other Day", publishedAt: "2025-07-22T09:00:00Z" }, 8);
+		const results = m.generateDigest(dbPath, { outDir });
+
+		assert.deepEqual(Object.keys(results).sort(), ["2025-07-21", "2025-07-22"]);
+		assert.ok(results["2025-07-21"].includes("# RSS Digest \u2014 2025-07-21"));
+		assert.ok(results["2025-07-21"].includes("Top Pick Article"));
+		assert.ok(results["2025-07-21"].includes("Also Noted Article"));
+		assert.ok(!results["2025-07-21"].includes("Low Score Noise"));
+		assert.ok(!results["2025-07-21"].includes("Other Day"));
+		assert.ok(fs.readFileSync(path.join(outDir, "2025-07-22.md"), "utf8").includes("Other Day"));
+		assert.ok(fs.existsSync(path.join(outDir, "2025-07-21.md")));
 	});
 
-	it("writes digest file to outDir", async () => {
-		const { generateDigest } = await import(`${DIGEST_MOD}?t=${Date.now()}`);
-		const today = new Date().toISOString().slice(0, 10);
-		generateDigest(dbPath, today, { outDir });
+	it("does not repeat articles already digested", async () => {
+		const m = await load();
+		m.generateDigest(dbPath, { outDir });
 
-		// File is named by publication date, not fetch date
-		const filePath = path.join(outDir, "2025-07-21.md");
-		assert.ok(fs.existsSync(filePath));
-		const content = fs.readFileSync(filePath, "utf8");
-		assert.ok(content.includes("Top Pick Article"));
+		assert.deepEqual(m.generateDigest(dbPath, { outDir }), {});
+	});
+
+	it("merges a late arrival into its day's file and returns only the new article", async () => {
+		const m = await load();
+		m.generateDigest(dbPath, { outDir });
+		addScored(m, { url: "https://example.com/late", title: "Late Arrival", publishedAt: "2025-07-21T20:00:00Z" }, 8);
+
+		const results = m.generateDigest(dbPath, { outDir });
+
+		assert.deepEqual(Object.keys(results), ["2025-07-21"]);
+		assert.ok(results["2025-07-21"].includes("Late Arrival"));
+		assert.ok(!results["2025-07-21"].includes("Top Pick Article"));
+		const file = fs.readFileSync(path.join(outDir, "2025-07-21.md"), "utf8");
+		assert.ok(file.includes("Late Arrival") && file.includes("Top Pick Article"));
+		assert.ok(file.includes("Also Noted Article"));
+		assert.equal(fs.readdirSync(outDir).length, 1);
+	});
+
+	it("printed numbers resolve to the same article as the day's file", async () => {
+		const m = await load();
+		m.generateDigest(dbPath, { outDir });
+		addScored(m, { url: "https://example.com/late-top", title: "Late Top", publishedAt: "2025-07-21T20:00:00Z" }, 9.5);
+		addScored(m, { url: "https://example.com/late-mid", title: "Late Mid", publishedAt: "2025-07-21T21:00:00Z" }, 8);
+
+		const printed = m.generateDigest(dbPath, { outDir })["2025-07-21"];
+		const file = fs.readFileSync(path.join(outDir, "2025-07-21.md"), "utf8");
+
+		const numbered = (md) => new Map([...md.matchAll(/#(\d+) \u00b7 ([^(*]+)/g)].map((x) => [x[2].trim(), Number(x[1])]));
+		const inFile = numbered(file);
+		assert.deepEqual([...inFile.keys()], ["Late Top", "Top Pick Article", "Late Mid", "Also Noted Article"]);
+		assert.deepEqual([...inFile.values()], [1, 2, 3, 4]);
+		assert.deepEqual([...numbered(printed).values()], [1, 3]);
+		for (const [title, n] of numbered(printed)) assert.equal(inFile.get(title), n, title);
+		assert.ok(!printed.includes("Top Pick Article"));
+	});
+
+	it("selects articles fetched on an earlier day under their publication day", async () => {
+		const m = await load();
+		addScored(m, { url: "https://example.com/backfill", title: "Fetched Earlier", publishedAt: "2025-07-20T10:00:00Z" }, 8);
+		const db = m.openDb(dbPath);
+		db.prepare("UPDATE articles SET fetched_at = '2020-01-01T00:00:00.000Z' WHERE url = ?").run("https://example.com/backfill");
+		db.close();
+
+		const results = m.generateDigest(dbPath, { outDir });
+
+		assert.ok(results["2025-07-20"].includes("Fetched Earlier"));
+		assert.equal(Object.values(results).filter((md) => md.includes("Fetched Earlier")).length, 1);
+	});
+
+	it("labels the cumulative file without the current threshold", async () => {
+		const m = await load();
+		m.generateDigest(dbPath, { outDir });
+		addScored(m, { url: "https://example.com/late", title: "Late Arrival", publishedAt: "2025-07-21T20:00:00Z" }, 9);
+		const printed = m.generateDigest(dbPath, { outDir, minScore: 9 })["2025-07-21"];
+
+		const file = fs.readFileSync(path.join(outDir, "2025-07-21.md"), "utf8");
+		assert.ok(!/\u2265\d/.test(file) && !file.includes("score 9"));
+		assert.ok(printed.includes("\u22659/10"));
+	});
+
+	it("respects minScore", async () => {
+		const m = await load();
+		const results = m.generateDigest(dbPath, { outDir, minScore: 9 });
+
+		assert.ok(results["2025-07-21"].includes("Top Pick Article"));
+		assert.ok(!results["2025-07-21"].includes("Also Noted Article"));
+	});
+
+	it("does not write files when outDir is not given", async () => {
+		const m = await load();
+		assert.ok(m.generateDigest(dbPath)["2025-07-21"]);
+		assert.ok(!fs.existsSync(outDir));
 	});
 });

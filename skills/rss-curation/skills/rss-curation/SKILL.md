@@ -75,6 +75,25 @@ cd "$RSS_SCRIPTS" && node rss-feed.mjs fetch \
 Output: JSON with `{ total, new, articles }`. Report how many new articles.
 Supports RSS 2.0, Atom, and RSS 1.0 (RDF) feeds.
 
+### Step 1b: Triage (free, no LLM)
+
+```bash
+cd "$RSS_SCRIPTS" && node rss-feed.mjs triage \
+  --config "$DATA_DIR/config.yaml" --db "$DATA_DIR/feeds.db"
+```
+
+Tags each article with its feed's `tier`, then scores without the LLM:
+duplicates (same URL, or same title of 10+ characters in a different feed;
+shorter titles are left for you to score) and items older
+than `--max-age-days` (default 14) get 0. In `tier: release` feeds,
+pre-releases (alpha, beta, rc, nightly, canary in the title or URL) get 0
+and other items get 7.
+Output: `{ stale, duplicate, prerelease, release, remaining }`.
+
+Set `tier` per feed in `config.yaml` (`release`, `curated` (default),
+`aggregator`). When scoring in step 2, be strict with `aggregator`
+items (aim to keep ~10%) and lenient with `curated` ones.
+
 ### Step 2: Score unscored articles
 
 ```bash
@@ -130,11 +149,19 @@ the count dropped to zero (or to the expected remaining count).
 ```bash
 cd "$RSS_SCRIPTS" && node rss-feed.mjs digest \
   --db "$DATA_DIR/feeds.db" \
-  --date "$(date +%Y-%m-%d)" \
   --out "$DATA_DIR/digests"
 ```
 
-Present the digest to the user in conversation.
+Selects every scored article at or above the threshold that no earlier digest
+has shown and marks them as shown (`digested_at`), so articles fetched on an
+earlier day are not skipped. Output is grouped by publication day: each day gets
+`digests/YYYY-MM-DD.md`, and a late arrival is merged into its day's file. The
+command prints only the new articles; their `#N` numbers match the entries
+in the day's file, so feedback and star commands resolve to the same article.
+The removed `--date` flag is rejected. On upgrade, articles whose entry appears in
+`digests/*.md` next to `feeds.db` count as already shown; if you used another
+`--out` directory, copy those files into `digests/` before the first command
+opens the database. Present the digest to the user in conversation.
 
 ## Mode: Search
 

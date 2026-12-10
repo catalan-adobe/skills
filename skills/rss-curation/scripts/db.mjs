@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import Database from "better-sqlite3";
 
 const SCHEMA = `
@@ -38,8 +40,82 @@ CREATE TRIGGER IF NOT EXISTS articles_au AFTER UPDATE ON articles BEGIN
 END;
 `;
 
-function migrate(db) {
+// Legacy digests render a Top Pick as "- **Link:** <id>" and an Also Noted entry as
+// "- **#N \u00b7 <title>** (score) \u2014 <feed> \u00b7 <id> \u00b7 reason", where a missing feed
+// name prints as "null". Entries are split on the "- **#N \u00b7 " marker so wrapped headlines
+// stay in one entry. Rows are indexed by their "<feed> \u00b7 <id> \u00b7 " pair once, and each entry
+// is resolved to at most one row by trying every " \u00b7 " boundary as the end of the pair.
+// The archived headline is used only to break ties between several candidates, and to
+// corroborate a candidate whose feed name or identifier itself contains " \u00b7 " (it could be a
+// shorter name followed by rationale text). Nullable columns are compared as the legacy
+// renderer printed them, with String(value). An entry that stays ambiguous marks no row, so an
+// unseen article is replayed rather than hidden.
+function legacyEntries(text) {
+	return text
+		.split(/^(?=- \*\*#\d+ \u00b7 )/m)
+		.map((entry) => entry.match(/^- \*\*#\d+ \u00b7 ([\s\S]*?)\*\* \([\d.]+\) \u2014 ([\s\S]*)$/))
+		.filter(Boolean)
+		.map((m) => ({ title: m[1], rest: m[2] }));
+}
+
+function indexByPair(rows) {
+	const index = new Map();
+	for (const row of rows) {
+		const pair = `${row.feed_name ?? "null"} \u00b7 ${row.url} \u00b7 `;
+		index.set(pair, [...(index.get(pair) ?? []), row]);
+	}
+	return index;
+}
+
+const normalizeEol = (s) => String(s).replace(/\r\n?/g, "\n");
+const sameHeadline = (a, b) => normalizeEol(a) === normalizeEol(b);
+
+function rowsForEntry({ title, rest }, index) {
+	const found = new Map();
+	for (let i = rest.indexOf(" \u00b7 "); i !== -1; i = rest.indexOf(" \u00b7 ", i + 1)) {
+		for (const row of index.get(rest.slice(0, i + 3)) ?? []) found.set(row.id, row);
+	}
+	const candidates = [...found.values()];
+	const needsHeadline = (row) => [row.url, row.feed_name].some((v) => String(v).includes(" \u00b7 "));
+	if (candidates.length === 1 && !needsHeadline(candidates[0])) return candidates;
+	if (candidates.length === 0) return candidates;
+	const sameTitle = candidates.filter((row) => sameHeadline(row.title, title));
+	if (sameTitle.length === 1) return sameTitle;
+	return candidates.length === 1 ? [] : candidates;
+}
+
+function backfillDigested(db, dbPath) {
+	const dir = path.join(path.dirname(path.resolve(dbPath)), "digests");
+	if (!fs.existsSync(dir)) return;
+	const text = fs
+		.readdirSync(dir)
+		.filter((f) => f.endsWith(".md"))
+		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
+		.join("\n");
+	const rows = db.prepare("SELECT id, url, title, feed_name FROM articles").all();
+	const byUrl = new Map(rows.map((r) => [r.url, r.id]));
+	const shown = new Set();
+	for (const m of text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)) {
+		if (byUrl.has(m[1])) shown.add(byUrl.get(m[1]));
+	}
+	const index = indexByPair(rows);
+	for (const entry of legacyEntries(text)) {
+		const matches = rowsForEntry(entry, index);
+		if (matches.length === 1) shown.add(matches[0].id);
+	}
+	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
+	const now = new Date().toISOString();
+	for (const id of shown) mark.run(now, id);
+}
+
+function migrate(db, dbPath) {
 	const cols = db.pragma("table_info(articles)").map((c) => c.name);
+	if (!cols.includes("digested_at")) {
+		db.transaction(() => {
+			db.exec("ALTER TABLE articles ADD COLUMN digested_at TEXT");
+			backfillDigested(db, dbPath);
+		})();
+	}
 	if (!cols.includes("starred")) {
 		db.exec("ALTER TABLE articles ADD COLUMN starred INTEGER DEFAULT 0");
 	}
@@ -49,7 +125,7 @@ export function openDb(dbPath) {
 	const db = new Database(dbPath);
 	db.pragma("journal_mode = WAL");
 	db.exec(SCHEMA);
-	migrate(db);
+	migrate(db, dbPath);
 	return db;
 }
 
@@ -157,21 +233,28 @@ export function getFeedbackStats(db) {
 	return { ups, downs };
 }
 
-export function getArticlesByFetchDate(db, date, minScore) {
-	if (minScore != null) {
-		return db
-			.prepare(
-				`SELECT * FROM articles
-         WHERE fetched_at LIKE ? AND score >= ?
-         ORDER BY score DESC`,
-			)
-			.all(`${date}%`, minScore);
-	}
+export function getUndigested(db, minScore) {
 	return db
 		.prepare(
 			`SELECT * FROM articles
-       WHERE fetched_at LIKE ?
-       ORDER BY score DESC NULLS LAST`,
+       WHERE digested_at IS NULL AND score >= ?
+       ORDER BY score DESC, published_at DESC`,
 		)
-		.all(`${date}%`);
+		.all(minScore);
+}
+
+export function getDigestedOnDay(db, day) {
+	return db
+		.prepare(
+			`SELECT * FROM articles
+       WHERE digested_at IS NOT NULL
+         AND substr(COALESCE(published_at, fetched_at), 1, 10) = ?`,
+		)
+		.all(day);
+}
+
+export function markDigested(db, ids) {
+	const stmt = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
+	const now = new Date().toISOString();
+	db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
 }

@@ -14,14 +14,16 @@ import {
 } from "./feedback.mjs";
 import { generateDigest } from "./digest.mjs";
 import { initDataDir } from "./setup.mjs";
+import { triage } from "./triage.mjs";
 
 const USAGE = [
 	"Usage: rss-feed.mjs <subcommand> [options]",
 	"",
 	"Subcommands:",
 	"  fetch      --config <path> --db <path>",
+	"  triage     --config <path> --db <path> [--max-age-days <n>]",
 	"  unscored   --db <path>",
-	"  digest     --db <path> --date <YYYY-MM-DD> [--out <dir>] [--min-score <n>]",
+	"  digest     --db <path> [--out <dir>] [--min-score <n>]",
 	"  search     --db <path> --query <text> [--limit <n>]",
 	"  feedback   --db <path> --url <url> --signal <+1|-1|up|down>",
 	"  star       --db <path> --url <url>",
@@ -41,19 +43,22 @@ function parseFlags(argv) {
 	const args = argv.slice(2);
 	flags.subcommand = args[0];
 	for (let i = 1; i < args.length; i++) {
-		if (args[i].startsWith("--")) {
-			const key = args[i]
-				.slice(2)
-				.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-			flags[key] = args[i + 1] || true;
-			i++;
+		if (!args[i].startsWith("--")) continue;
+		const [name, inline] = args[i].slice(2).split(/=(.*)/s);
+		const key = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+		if (inline !== undefined) {
+			flags[key] = inline;
+		} else if (args[i + 1] !== undefined && !args[i + 1].startsWith("--")) {
+			flags[key] = args[++i];
+		} else {
+			flags[key] = true;
 		}
 	}
 	return flags;
 }
 
 function requireFlag(flags, name) {
-	if (!flags[name]) die(`Missing required flag: --${name}`);
+	if (typeof flags[name] !== "string" || flags[name] === "") die(`Missing required flag: --${name}`);
 	return flags[name];
 }
 
@@ -71,6 +76,19 @@ const COMMANDS = {
 		}
 	},
 
+	async triage(flags) {
+		const config = yaml.load(fs.readFileSync(requireFlag(flags, "config"), "utf8"));
+		const raw = flags.maxAgeDays;
+		const maxAgeDays = raw === undefined ? undefined : Number(raw);
+		if (
+			raw !== undefined &&
+			!(typeof raw === "string" && raw.trim() !== "" && Number.isFinite(maxAgeDays) && maxAgeDays >= 0)
+		) {
+			die("--max-age-days must be a number >= 0");
+		}
+		console.log(JSON.stringify(triage(requireFlag(flags, "db"), config, { maxAgeDays }), null, 2));
+	},
+
 	async unscored(flags) {
 		const dbPath = requireFlag(flags, "db");
 		const db = openDb(dbPath);
@@ -83,18 +101,27 @@ const COMMANDS = {
 	},
 
 	async digest(flags) {
+		if (flags.date !== undefined) {
+			die("--date was removed: digests now cover every unseen article and are named by publication day");
+		}
 		const dbPath = requireFlag(flags, "db");
-		const date = flags.date || new Date().toISOString().slice(0, 10);
+		if (flags.out !== undefined && (typeof flags.out !== "string" || flags.out === "")) {
+			die("--out requires a directory");
+		}
 		const outDir = flags.out;
-		const minScore = flags.minScore ? Number(flags.minScore) : undefined;
-		const results = generateDigest(dbPath, date, { outDir, minScore });
-		const dates = Object.keys(results).sort().reverse();
-		for (const d of dates) {
-			console.log(results[d]);
+		const rawMin = flags.minScore;
+		const minScore = rawMin === undefined ? undefined : Number(rawMin);
+		if (
+			rawMin !== undefined &&
+			!(typeof rawMin === "string" && rawMin.trim() !== "" && Number.isFinite(minScore) && minScore >= 0)
+		) {
+			die("--min-score must be a number >= 0");
 		}
-		if (dates.length > 1) {
-			console.log(`\n> Generated ${dates.length} digests: ${dates.join(", ")}`);
-		}
+		const results = generateDigest(dbPath, { outDir, minScore });
+		const days = Object.keys(results).sort().reverse();
+		if (days.length === 0) console.log("No new articles above the threshold.");
+		for (const day of days) console.log(results[day]);
+		if (days.length > 1) console.log(`\n> Generated ${days.length} digests: ${days.join(", ")}`);
 	},
 
 	async search(flags) {
