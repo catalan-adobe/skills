@@ -194,8 +194,8 @@ describe("db", () => {
 			{ url: "Bulletin number 17", title: "spaced guid", feed: "F", score: 9, top: true },
 			{ url: "Bulletin \u00b7 17", title: "sep guid", feed: "F", score: 6.5 },
 			{ url: `${A}/unnamed`, title: "unnamed", feed: null, score: 6.5 },
-			{ url: `${A}/rel`, title: "rel", feed: "News \u00b7 Releases", score: 6.5 },
 			{ url: `${A}/news`, title: "news", feed: "News", score: 6.5 },
+			{ url: `${A}/rel`, title: "rel", feed: "News \u00b7 Releases", score: 6.5 },
 			{ url: `${A}/new`, title: "new", feed: "F", score: 9 },
 		];
 		const shownUrls = new Set([`${A}/v1.2.10`, `${A}/seen`, `${A}/rescored`, `${A}/wrapped`, "urn:uuid:1234", "Bulletin number 17", "Bulletin \u00b7 17", `${A}/unnamed`, `${A}/rel`]);
@@ -226,5 +226,54 @@ describe("db", () => {
 			[`${A}/mentioned`, `${A}/new`, `${A}/news`, `${A}/quoted`, `${A}/v1.2.1`].sort(),
 		);
 		db.close();
+	});
+
+	async function upgradeWith(archive, rows) {
+		const legacy = fs.mkdtempSync(path.join(tmpDir, "up-"));
+		fs.mkdirSync(path.join(legacy, "digests"));
+		fs.writeFileSync(path.join(legacy, "digests", "2025-01-01.md"), archive);
+		const legacyDb = path.join(legacy, "feeds.db");
+		const { openDb, insertArticle, writeScores, getUndigested } = await loadDb();
+		const old = openDb(legacyDb);
+		for (const r of rows) {
+			insertArticle(old, { url: r.url, title: r.title, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		}
+		writeScores(old, rows.map((r) => ({ url: r.url, score: 6.5, scoreReason: "r", tags: [] })));
+		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
+		old.close();
+		const db = openDb(legacyDb);
+		const pending = getUndigested(db, 6).map((a) => a.url).sort();
+		db.close();
+		return pending;
+	}
+
+	it("upgrade marks an entry whose archive has no header before the first entry", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 first** (6.5) \u2014 F \u00b7 https://example.com/a \u00b7 r\n",
+			[{ url: "https://example.com/a", title: "first" }],
+		);
+		assert.deepEqual(pending, []);
+	});
+
+	it("upgrade marks no row when one entry could belong to two rows", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 same title** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 further reading\n",
+			[
+				{ url: "Bulletin", title: "same title" },
+				{ url: "Bulletin \u00b7 17", title: "same title" },
+			],
+		);
+		assert.deepEqual(pending, ["Bulletin", "Bulletin \u00b7 17"]);
+	});
+
+	it("upgrade uses the archived title to pick between prefix-matching rows", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 shown one** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 further reading\n",
+			[
+				{ url: "Bulletin", title: "other title" },
+				{ url: "Bulletin \u00b7 17", title: "shown one" },
+			],
+		);
+		assert.deepEqual(pending, ["Bulletin"]);
 	});
 });

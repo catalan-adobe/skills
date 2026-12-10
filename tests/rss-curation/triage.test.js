@@ -165,3 +165,12 @@ test("isPrerelease reads a slash-delimited channel in the title but not package 
 	assert.equal(isPrerelease("alpha release for foo/bar", url), true);
 	assert.equal(isPrerelease("packages/rc-slider/v1.0.0", url), false);
 });
+
+test("isPrerelease treats the package in package@version names as a name, not a channel", () => {
+	const build = "https://example.com/o/r/builds/1";
+	assert.equal(isPrerelease("@ui/rc-slider@1.2.3", build), false);
+	assert.equal(isPrerelease("rc-slider@1.2.3", build), false);
+	assert.equal(isPrerelease("@ui/rc-slider@1.2.3-rc.1", build), true);
+	assert.equal(isPrerelease("Release", "https://github.com/o/r/releases/tag/@ui/rc-slider@1.2.3"), false);
+	assert.equal(isPrerelease("Release", "https://github.com/o/r/releases/tag/@ui/rc-slider@1.2.3-beta.2"), true);
+});

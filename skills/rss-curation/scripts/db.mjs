@@ -41,24 +41,37 @@ END;
 `;
 
 // Legacy digests render a Top Pick as "- **Link:** <id>" and an Also Noted entry as
-// "- **#N \u00b7 title** (score) \u2014 <feed> \u00b7 <id> \u00b7 reason", where a missing feed
+// "- **#N \u00b7 <title>** (score) \u2014 <feed> \u00b7 <id> \u00b7 reason", where a missing feed
 // name prints as "null". Entries are split on the "- **#N \u00b7 " marker so wrapped headlines
-// stay in one entry. An article counts as shown only when its complete stored
-// "<feed> \u00b7 <id> \u00b7 " pair follows an entry's "(score) \u2014 " marker, so rationale text,
-// feed names containing the separator, and identifiers containing it all resolve exactly.
-function wasShown(row, links, entries) {
-	if (links.has(row.url)) return true;
-	const pair = `${row.feed_name ?? "null"} \u00b7 ${row.url} \u00b7 `;
-	return entries.some((e) => e.startsWith(pair));
-}
-
+// stay in one entry. Rows are indexed by their "<feed> \u00b7 <id> \u00b7 " pair once; each entry
+// is resolved to at most one row by trying every " \u00b7 " boundary as the end of the pair and
+// requiring the archived title to match. An entry that still matches several rows marks none,
+// so an unseen article is replayed rather than hidden.
 function legacyEntries(text) {
 	return text
 		.split(/^(?=- \*\*#\d+ \u00b7 )/m)
-		.slice(1)
-		.map((entry) => entry.match(/^- \*\*#\d+ \u00b7 [\s\S]*?\*\* \([\d.]+\) \u2014 ([\s\S]*)$/))
+		.map((entry) => entry.match(/^- \*\*#\d+ \u00b7 ([\s\S]*?)\*\* \([\d.]+\) \u2014 ([\s\S]*)$/))
 		.filter(Boolean)
-		.map((m) => m[1]);
+		.map((m) => ({ title: m[1], rest: m[2] }));
+}
+
+function indexByPair(rows) {
+	const index = new Map();
+	for (const row of rows) {
+		const pair = `${row.feed_name ?? "null"} \u00b7 ${row.url} \u00b7 `;
+		index.set(pair, [...(index.get(pair) ?? []), row]);
+	}
+	return index;
+}
+
+function rowsForEntry({ title, rest }, index) {
+	const found = new Map();
+	for (let i = rest.indexOf(" \u00b7 "); i !== -1; i = rest.indexOf(" \u00b7 ", i + 1)) {
+		for (const row of index.get(rest.slice(0, i + 3)) ?? []) {
+			if (row.title === title) found.set(row.id, row);
+		}
+	}
+	return [...found.values()];
 }
 
 function backfillDigested(db, dbPath) {
@@ -69,12 +82,20 @@ function backfillDigested(db, dbPath) {
 		.filter((f) => f.endsWith(".md"))
 		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
 		.join("\n");
-	const links = new Set([...text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)].map((m) => m[1]));
-	const entries = legacyEntries(text);
+	const rows = db.prepare("SELECT id, url, title, feed_name FROM articles").all();
+	const byUrl = new Map(rows.map((r) => [r.url, r.id]));
+	const shown = new Set();
+	for (const m of text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)) {
+		if (byUrl.has(m[1])) shown.add(byUrl.get(m[1]));
+	}
+	const index = indexByPair(rows);
+	for (const entry of legacyEntries(text)) {
+		const matches = rowsForEntry(entry, index);
+		if (matches.length === 1) shown.add(matches[0].id);
+	}
 	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();
-	const rows = db.prepare("SELECT id, url, feed_name FROM articles").all();
-	for (const row of rows) if (wasShown(row, links, entries)) mark.run(now, row.id);
+	for (const id of shown) mark.run(now, id);
 }
 
 function migrate(db, dbPath) {

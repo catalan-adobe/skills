@@ -40,9 +40,15 @@ function releaseTag(url) {
 	return "";
 }
 
+// "@scope/pkg@1.2.3" and "pkg@1.2.3" name a package; only the version can be a channel.
+function withoutPackage(name) {
+	return name.replace(/(^|\s)@?[\w.-]+(?:\/[\w.-]+)?@/, "$1");
+}
+
 export function isPrerelease(title, url) {
-	const name = title || "";
-	const candidates = [name, name.split("/").pop(), releaseTag(url).split("/").pop()];
+	const name = withoutPackage(title || "");
+	const tag = withoutPackage(releaseTag(url));
+	const candidates = [name, name.split("/").pop(), tag.split("/").pop()];
 	return candidates.some((s) => PRERELEASE.test(s));
 }
 
