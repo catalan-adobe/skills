@@ -24,8 +24,9 @@ describe("digest CLI", () => {
 
 	afterEach(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-	it("rejects the removed --date flag and leaves articles pending", async () => {
-		const res = spawnSync("node", [CLI, "digest", "--db", dbPath, "--date", "1970-01-01"], { encoding: "utf8" });
+	for (const dateArgs of [["--date", "1970-01-01"], ["--date=1970-01-01"]]) {
+	it(`rejects the removed ${dateArgs.join(" ")} and leaves articles pending`, async () => {
+		const res = spawnSync("node", [CLI, "digest", "--db", dbPath, ...dateArgs], { encoding: "utf8" });
 
 		assert.notEqual(res.status, 0);
 		assert.match(res.stderr, /--date was removed/);
@@ -34,4 +35,5 @@ describe("digest CLI", () => {
 		assert.equal(getUndigested(db, 6).length, 1);
 		db.close();
 	});
+	}
 });

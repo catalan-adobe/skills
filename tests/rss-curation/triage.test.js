@@ -158,3 +158,10 @@ test("isPrerelease: generic /releases/<tag> route, and package names are not cha
 	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/packages/rc-slider/v1.0.0"), false);
 	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/pkg/nightly"), true);
 });
+
+test("isPrerelease reads a slash-delimited channel in the title but not package names", () => {
+	const url = "https://example.com/o/r/builds/1234";
+	assert.equal(isPrerelease("widget/nightly", url), true);
+	assert.equal(isPrerelease("alpha release for foo/bar", url), true);
+	assert.equal(isPrerelease("packages/rc-slider/v1.0.0", url), false);
+});

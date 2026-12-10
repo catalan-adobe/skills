@@ -41,20 +41,24 @@ END;
 `;
 
 // Legacy digests render a Top Pick as "- **Link:** <id>" and an Also Noted entry as
-// "- **#N \u00b7 title** (score) \u2014 feed \u00b7 <id> \u00b7 reason". Entries are split on the
-// "- **#N \u00b7 " marker so wrapped headlines stay in one entry, and only the identifier
-// field is read: the score, feed, and rationale text are never interpreted.
-function shownIdentifiers(text, feedNames) {
-	const ids = new Set();
-	for (const m of text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)) ids.add(m[1]);
-	for (const entry of text.split(/^(?=- \*\*#\d+ \u00b7 )/m).slice(1)) {
-		const head = entry.match(/^- \*\*#\d+ \u00b7 [\s\S]*?\*\* \([\d.]+\) \u2014 /);
-		if (!head) continue;
-		const rest = entry.slice(head[0].length);
-		const feed = feedNames.find((f) => rest.startsWith(`${f} \u00b7 `));
-		if (feed !== undefined) ids.add(rest.slice(feed.length + 3).split(" \u00b7 ")[0].trim());
-	}
-	return ids;
+// "- **#N \u00b7 title** (score) \u2014 <feed> \u00b7 <id> \u00b7 reason", where a missing feed
+// name prints as "null". Entries are split on the "- **#N \u00b7 " marker so wrapped headlines
+// stay in one entry. An article counts as shown only when its complete stored
+// "<feed> \u00b7 <id> \u00b7 " pair follows an entry's "(score) \u2014 " marker, so rationale text,
+// feed names containing the separator, and identifiers containing it all resolve exactly.
+function wasShown(row, links, entries) {
+	if (links.has(row.url)) return true;
+	const pair = `${row.feed_name ?? "null"} \u00b7 ${row.url} \u00b7 `;
+	return entries.some((e) => e.startsWith(pair));
+}
+
+function legacyEntries(text) {
+	return text
+		.split(/^(?=- \*\*#\d+ \u00b7 )/m)
+		.slice(1)
+		.map((entry) => entry.match(/^- \*\*#\d+ \u00b7 [\s\S]*?\*\* \([\d.]+\) \u2014 ([\s\S]*)$/))
+		.filter(Boolean)
+		.map((m) => m[1]);
 }
 
 function backfillDigested(db, dbPath) {
@@ -65,12 +69,12 @@ function backfillDigested(db, dbPath) {
 		.filter((f) => f.endsWith(".md"))
 		.map((f) => fs.readFileSync(path.join(dir, f), "utf8"))
 		.join("\n");
-	const rows = db.prepare("SELECT id, url, feed_name FROM articles").all();
-	const feedNames = [...new Set(rows.map((r) => r.feed_name))];
-	const shown = shownIdentifiers(text, feedNames);
+	const links = new Set([...text.matchAll(/^- \*\*Link:\*\* (.+?)\s*$/gm)].map((m) => m[1]));
+	const entries = legacyEntries(text);
 	const mark = db.prepare("UPDATE articles SET digested_at = ? WHERE id = ?");
 	const now = new Date().toISOString();
-	for (const row of rows) if (shown.has(row.url)) mark.run(now, row.id);
+	const rows = db.prepare("SELECT id, url, feed_name FROM articles").all();
+	for (const row of rows) if (wasShown(row, links, entries)) mark.run(now, row.id);
 }
 
 function migrate(db, dbPath) {

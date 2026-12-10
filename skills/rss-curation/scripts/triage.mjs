@@ -41,8 +41,9 @@ function releaseTag(url) {
 }
 
 export function isPrerelease(title, url) {
-	const channel = releaseTag(url).split("/").pop();
-	return [title || "", channel].some((s) => PRERELEASE.test(s));
+	const name = title || "";
+	const candidates = [name, name.split("/").pop(), releaseTag(url).split("/").pop()];
+	return candidates.some((s) => PRERELEASE.test(s));
 }
 
 export function titleKey(title) {

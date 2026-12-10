@@ -98,7 +98,7 @@ const COMMANDS = {
 	},
 
 	async digest(flags) {
-		if (flags.date !== undefined) {
+		if (flags.date !== undefined || process.argv.some((a) => a.startsWith("--date="))) {
 			die("--date was removed: digests now cover every unseen article and are named by publication day");
 		}
 		const dbPath = requireFlag(flags, "db");

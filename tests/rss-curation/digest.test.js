@@ -139,6 +139,8 @@ describe("digest", () => {
 		const numbered = (md) => new Map([...md.matchAll(/#(\d+) \u00b7 ([^(*]+)/g)].map((x) => [x[2].trim(), Number(x[1])]));
 		const inFile = numbered(file);
 		assert.deepEqual([...inFile.keys()], ["Late Top", "Top Pick Article", "Late Mid", "Also Noted Article"]);
+		assert.deepEqual([...inFile.values()], [1, 2, 3, 4]);
+		assert.deepEqual([...numbered(printed).values()], [1, 3]);
 		for (const [title, n] of numbered(printed)) assert.equal(inFile.get(title), n, title);
 		assert.ok(!printed.includes("Top Pick Article"));
 	});

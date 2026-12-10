@@ -192,9 +192,13 @@ describe("db", () => {
 			{ url: `${A}/wrapped`, title: "Two\nline headline", feed: "Feed \u00b7 X", score: 6.5, reason: "why" },
 			{ url: "urn:uuid:1234", title: "guid", feed: "F", score: 6 },
 			{ url: "Bulletin number 17", title: "spaced guid", feed: "F", score: 9, top: true },
+			{ url: "Bulletin \u00b7 17", title: "sep guid", feed: "F", score: 6.5 },
+			{ url: `${A}/unnamed`, title: "unnamed", feed: null, score: 6.5 },
+			{ url: `${A}/rel`, title: "rel", feed: "News \u00b7 Releases", score: 6.5 },
+			{ url: `${A}/news`, title: "news", feed: "News", score: 6.5 },
 			{ url: `${A}/new`, title: "new", feed: "F", score: 9 },
 		];
-		const shownUrls = new Set([`${A}/v1.2.10`, `${A}/seen`, `${A}/rescored`, `${A}/wrapped`, "urn:uuid:1234", "Bulletin number 17"]);
+		const shownUrls = new Set([`${A}/v1.2.10`, `${A}/seen`, `${A}/rescored`, `${A}/wrapped`, "urn:uuid:1234", "Bulletin number 17", "Bulletin \u00b7 17", `${A}/unnamed`, `${A}/rel`]);
 		const md = entries
 			.filter((x) => shownUrls.has(x.url))
 			.map((x, i) =>
@@ -219,7 +223,7 @@ describe("db", () => {
 		const db = openDb(legacyDb);
 		assert.deepEqual(
 			getUndigested(db, 6).map((a) => a.url).sort(),
-			[`${A}/mentioned`, `${A}/new`, `${A}/quoted`, `${A}/v1.2.1`].sort(),
+			[`${A}/mentioned`, `${A}/new`, `${A}/news`, `${A}/quoted`, `${A}/v1.2.1`].sort(),
 		);
 		db.close();
 	});
