@@ -48,16 +48,17 @@ function parseFlags(argv) {
 		const key = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 		if (inline !== undefined) {
 			flags[key] = inline;
+		} else if (args[i + 1] !== undefined && !args[i + 1].startsWith("--")) {
+			flags[key] = args[++i];
 		} else {
-			flags[key] = args[i + 1] || true;
-			i++;
+			flags[key] = true;
 		}
 	}
 	return flags;
 }
 
 function requireFlag(flags, name) {
-	if (!flags[name]) die(`Missing required flag: --${name}`);
+	if (typeof flags[name] !== "string" || flags[name] === "") die(`Missing required flag: --${name}`);
 	return flags[name];
 }
 
@@ -104,6 +105,9 @@ const COMMANDS = {
 			die("--date was removed: digests now cover every unseen article and are named by publication day");
 		}
 		const dbPath = requireFlag(flags, "db");
+		if (flags.out !== undefined && (typeof flags.out !== "string" || flags.out === "")) {
+			die("--out requires a directory");
+		}
 		const outDir = flags.out;
 		const rawMin = flags.minScore;
 		const minScore = rawMin === undefined ? undefined : Number(rawMin);

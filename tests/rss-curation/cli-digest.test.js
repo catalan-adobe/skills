@@ -60,4 +60,18 @@ describe("digest CLI", () => {
 			db.close();
 		});
 	}
+
+	it("rejects an --out with no value instead of swallowing the next flag", async () => {
+		const res = spawnSync("node", [CLI, "digest", "--db", dbPath, "--out", "--date=1970-01-01"], {
+			encoding: "utf8",
+			cwd: tmpDir,
+		});
+
+		assert.notEqual(res.status, 0);
+		assert.deepEqual(fs.readdirSync(tmpDir).filter((f) => f.startsWith("--")), []);
+		const { openDb, getUndigested } = await import(`${DB_MOD}?t=${Date.now()}`);
+		const db = openDb(dbPath);
+		assert.equal(getUndigested(db, 6).length, 1);
+		db.close();
+	});
 });

@@ -46,8 +46,9 @@ END;
 // stay in one entry. Rows are indexed by their "<feed> \u00b7 <id> \u00b7 " pair once, and each entry
 // is resolved to at most one row by trying every " \u00b7 " boundary as the end of the pair.
 // The archived headline is used only to break ties between several candidates, and to
-// corroborate a candidate whose identifier itself contains " \u00b7 " (it could be a shorter
-// identifier followed by rationale text). An entry that stays ambiguous marks no row, so an
+// corroborate a candidate whose feed name or identifier itself contains " \u00b7 " (it could be a
+// shorter name followed by rationale text). Nullable columns are compared as the legacy
+// renderer printed them, with String(value). An entry that stays ambiguous marks no row, so an
 // unseen article is replayed rather than hidden.
 function legacyEntries(text) {
 	return text
@@ -66,7 +67,7 @@ function indexByPair(rows) {
 	return index;
 }
 
-const normalizeEol = (s) => String(s ?? "").replace(/\r\n?/g, "\n");
+const normalizeEol = (s) => String(s).replace(/\r\n?/g, "\n");
 const sameHeadline = (a, b) => normalizeEol(a) === normalizeEol(b);
 
 function rowsForEntry({ title, rest }, index) {
@@ -75,7 +76,7 @@ function rowsForEntry({ title, rest }, index) {
 		for (const row of index.get(rest.slice(0, i + 3)) ?? []) found.set(row.id, row);
 	}
 	const candidates = [...found.values()];
-	const needsHeadline = (row) => row.url.includes(" \u00b7 ");
+	const needsHeadline = (row) => [row.url, row.feed_name].some((v) => String(v).includes(" \u00b7 "));
 	if (candidates.length === 1 && !needsHeadline(candidates[0])) return candidates;
 	if (candidates.length === 0) return candidates;
 	const sameTitle = candidates.filter((row) => sameHeadline(row.title, title));

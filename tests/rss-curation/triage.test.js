@@ -193,6 +193,17 @@ const PRERELEASE_CASES = [
 	["Release", `${GH}nightly-20250101`, true],
 	["Release", `${GH}canary`, true],
 	["Release notes: rc-slider 1.2.3", BUILD, false],
+	// package name held fixed, version varied, and the other way round
+	["Release @ops/deploy-canary v1.2.3", `${GH}@ops/deploy-canary@1.2.3`, false],
+	["Release @ops/deploy-canary v1.2.3-rc.1", BUILD, true],
+	["Release @ops/deploy-canary v1.2.3", BUILD, false],
+	["v8-to-istanbul@9.3.0-rc.1", BUILD, true],
+	["v8-to-istanbul@9.3.0", BUILD, false],
+	// version tags with hashes and build metadata
+	["Release", `${GH}v19.0.0-rc-f38c22b244-20240704`, true],
+	["Release", `${GH}v3.0.0-beta+build.42`, true],
+	["Release", `${GH}v3.0.0+build-beta.42`, false],
+	["Release", `${GH}v3.0.0+beta`, false],
 ];
 
 for (const [title, url, expected] of PRERELEASE_CASES) {

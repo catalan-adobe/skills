@@ -314,4 +314,47 @@ describe("db", () => {
 		);
 		assert.deepEqual(pending, ["Bulletin"]);
 	});
+
+	it("upgrade requires headline corroboration when the feed name contains the separator", async () => {
+		const legacy = fs.mkdtempSync(path.join(tmpDir, "up-"));
+		fs.mkdirSync(path.join(legacy, "digests"));
+		fs.writeFileSync(
+			path.join(legacy, "digests", "2025-01-01.md"),
+			"- **#1 \u00b7 shown title** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 further reading\n",
+		);
+		const legacyDb = path.join(legacy, "feeds.db");
+		const { openDb, insertArticle, writeScores, getUndigested } = await loadDb();
+		const old = openDb(legacyDb);
+		insertArticle(old, { url: "17", title: "different title", feedName: "F \u00b7 Bulletin", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		writeScores(old, [{ url: "17", score: 6.5, scoreReason: "r", tags: [] }]);
+		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
+		old.close();
+
+		const db = openDb(legacyDb);
+		assert.deepEqual(getUndigested(db, 6).map((a) => a.url), ["17"]);
+		db.close();
+	});
+
+	it("upgrade reads nullable columns the way the legacy renderer printed them", async () => {
+		const legacy = fs.mkdtempSync(path.join(tmpDir, "up-"));
+		fs.mkdirSync(path.join(legacy, "digests"));
+		fs.writeFileSync(
+			path.join(legacy, "digests", "2025-01-01.md"),
+			"- **#1 \u00b7 null** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 r\n",
+		);
+		const legacyDb = path.join(legacy, "feeds.db");
+		const { openDb, insertArticle, writeScores, getUndigested } = await loadDb();
+		const old = openDb(legacyDb);
+		insertArticle(old, { url: "Bulletin \u00b7 17", title: null, feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		insertArticle(old, { url: "Bulletin", title: "other", feedName: "F", feedUrl: "f", publishedAt: "2025-01-01T00:00:00Z" });
+		old.exec("INSERT INTO articles (url, title, feed_name, feed_url, published_at, fetched_at, score) VALUES (NULL, 'nullurl', 'F', 'f', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z', 6.5)");
+		writeScores(old, ["Bulletin \u00b7 17", "Bulletin"].map((url) => ({ url, score: 6.5, scoreReason: "r", tags: [] })));
+		old.exec("ALTER TABLE articles DROP COLUMN digested_at");
+		old.close();
+
+		const db = openDb(legacyDb);
+		const pending = getUndigested(db, 6).map((a) => a.title).sort();
+		db.close();
+		assert.deepEqual(pending, ["nullurl", "other"]);
+	});
 });

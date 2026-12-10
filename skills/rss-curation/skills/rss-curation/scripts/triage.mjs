@@ -2,12 +2,20 @@ import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
 const MIN_TITLE_LEN = 10;
-// A release name is "<package>@<version>", "<scope>/<package>@<version>", "<channel>",
-// "<version>-<channel>.<n>" or "<version>@<revision>". Only the version or channel side is
-// inspected, so a package named "rc-slider" or "beta" is not a pre-release. A channel word
-// must end the name or be followed by a number: "nightly", "main-nightly", "1.2.0-rc.1".
-const CHANNEL = /(^|[-._])(alpha|beta|rc|nightly|canary)(?=$|\d|[-._]\d)/i;
-const VERSION_SHAPED = /^v?\d/i;
+// Pre-release detection reads the structure of a release name instead of scanning for words:
+//   - a version ("1.2.0-rc.1", "v3.0.0-beta+build.42") is a pre-release when its SemVer
+//     pre-release part (after the first "-", before any "+build") holds a channel word;
+//   - "<package>@<version>" and "<version>@<revision>" resolve to the version side, and
+//     "<package>@<channel>" ("react@canary") to the channel;
+//   - a name with no version is a channel when it is one ("nightly", "widget/nightly"), or,
+//     in a release tag, when it ends in one ("main-nightly").
+// Package names ("rc-slider", "@ui/beta", "deploy-canary") are never read as channels.
+// Limit: a bare package named exactly like a channel in a space-separated headline
+// ("Release rc v1.2.3") reads as a channel; "rc@1.2.3" does not.
+const CHANNEL = "alpha|beta|rc|nightly|canary";
+const CHANNEL_WORD = new RegExp("^(" + CHANNEL + ")([.-]?\\d+)*$", "i");
+const ROLLING_TAG = new RegExp("(^|[-._])(" + CHANNEL + ")([.-]?\\d+)*$", "i");
+const STRICT_VERSION = /^v?\d+\.\d+/;
 const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
 export function urlKey(raw) {
@@ -45,17 +53,35 @@ function releaseTag(url) {
 	return "";
 }
 
-function versionSide(token) {
-	const name = token.split("/").pop().replace(/[.,;:!)\]]+$/, "");
+function versionIsPrerelease(version) {
+	const core = version.split("+")[0];
+	const dash = core.indexOf("-");
+	return dash !== -1 && core.slice(dash + 1).split(/[-.]/).some((id) => CHANNEL_WORD.test(id));
+}
+
+function readName(token) {
+	const name = token.replace(/^[("'[]+|[.,;:!)"'\]]+$/g, "");
 	const at = name.lastIndexOf("@");
-	if (at === -1) return name;
+	if (at <= 0) {
+		if (name.startsWith("@")) return { channel: "" };
+		const last = name.split("/").pop();
+		return STRICT_VERSION.test(last) ? { version: last } : { channel: last };
+	}
 	const left = name.slice(0, at);
-	return VERSION_SHAPED.test(left) ? left : name.slice(at + 1);
+	const right = name.slice(at + 1);
+	if (STRICT_VERSION.test(right)) return { version: right };
+	if (STRICT_VERSION.test(left)) return { version: left };
+	return { channel: right };
 }
 
 export function isPrerelease(title, url) {
-	const tokens = [...(title || "").split(/\s+/), releaseTag(url)];
-	return tokens.some((token) => token && CHANNEL.test(versionSide(token)));
+	const fromTitle = (title || "").split(/\s+/).filter(Boolean).map(readName);
+	const flagged = (r) => (r.version ? versionIsPrerelease(r.version) : CHANNEL_WORD.test(r.channel));
+	if (fromTitle.some(flagged)) return true;
+	const tag = releaseTag(url);
+	if (!tag) return false;
+	const read = readName(tag);
+	return read.version ? versionIsPrerelease(read.version) : ROLLING_TAG.test(read.channel);
 }
 
 export function titleKey(title) {
