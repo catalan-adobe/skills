@@ -159,18 +159,32 @@ test("isPrerelease: generic /releases/<tag> route, and package names are not cha
 	assert.equal(isPrerelease(title, "https://github.com/o/r/releases/tag/pkg/nightly"), true);
 });
 
-test("isPrerelease reads a slash-delimited channel in the title but not package names", () => {
-	const url = "https://example.com/o/r/builds/1234";
-	assert.equal(isPrerelease("widget/nightly", url), true);
-	assert.equal(isPrerelease("alpha release for foo/bar", url), true);
-	assert.equal(isPrerelease("packages/rc-slider/v1.0.0", url), false);
-});
+const BUILD = "https://example.com/o/r/builds/1";
+const GH = "https://github.com/o/r/releases/tag/";
+const PRERELEASE_CASES = [
+	// [title, url, expected]
+	["widget/nightly", BUILD, true],
+	["alpha release for foo/bar", BUILD, true],
+	["Nightly build", BUILD, true],
+	["packages/rc-slider/v1.0.0", BUILD, false],
+	["@ui/rc-slider@1.2.3", BUILD, false],
+	["rc-slider@1.2.3", BUILD, false],
+	["@ui/rc-slider@1.2.3-rc.1", BUILD, true],
+	["Release @ui/rc-slider v1.2.3", BUILD, false],
+	["Release rc-slider v1.2.3", BUILD, false],
+	["Release @ui/rc-slider v1.2.3-rc.1", BUILD, true],
+	["core@3.0.0 and @ui/rc-slider@1.2.3", BUILD, false],
+	["core@3.0.0-beta.1 and @ui/rc-slider@1.2.3", BUILD, true],
+	["v1.2.0-rc.1@a88c31e", BUILD, true],
+	["v1.2.0@a88c31e", BUILD, false],
+	["Release", `${GH}@ui/rc-slider@1.2.3`, false],
+	["Release", `${GH}@ui/rc-slider@1.2.3-beta.2`, true],
+	["Release", `${GH}pkg/nightly`, true],
+	["Release", `${GH}packages/rc-slider/v1.0.0`, false],
+];
 
-test("isPrerelease treats the package in package@version names as a name, not a channel", () => {
-	const build = "https://example.com/o/r/builds/1";
-	assert.equal(isPrerelease("@ui/rc-slider@1.2.3", build), false);
-	assert.equal(isPrerelease("rc-slider@1.2.3", build), false);
-	assert.equal(isPrerelease("@ui/rc-slider@1.2.3-rc.1", build), true);
-	assert.equal(isPrerelease("Release", "https://github.com/o/r/releases/tag/@ui/rc-slider@1.2.3"), false);
-	assert.equal(isPrerelease("Release", "https://github.com/o/r/releases/tag/@ui/rc-slider@1.2.3-beta.2"), true);
-});
+for (const [title, url, expected] of PRERELEASE_CASES) {
+	test(`isPrerelease(${JSON.stringify(title)}, ${url.replace("https://", "")}) is ${expected}`, () => {
+		assert.equal(isPrerelease(title, url), expected);
+	});
+}

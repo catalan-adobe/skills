@@ -2,7 +2,10 @@ import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
 const MIN_TITLE_LEN = 10;
-const PRERELEASE = /(^|[-.\s_])(alpha|beta|rc|nightly|canary)(?![a-z])/i;
+// A channel word counts when it stands alone ("nightly", "widget/nightly") or follows a
+// version separator ("1.2.0-rc.1", "v2 beta"). It does not count inside a name such as
+// "rc-slider", where it is followed by a hyphen and a word.
+const PRERELEASE = /(^|[\s/._])(alpha|beta|rc|nightly|canary)(?![a-z]|-[a-z])|\d[-.](alpha|beta|rc|nightly|canary)(?![a-z])/i;
 const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
 export function urlKey(raw) {
@@ -40,15 +43,9 @@ function releaseTag(url) {
 	return "";
 }
 
-// "@scope/pkg@1.2.3" and "pkg@1.2.3" name a package; only the version can be a channel.
-function withoutPackage(name) {
-	return name.replace(/(^|\s)@?[\w.-]+(?:\/[\w.-]+)?@/, "$1");
-}
-
 export function isPrerelease(title, url) {
-	const name = withoutPackage(title || "");
-	const tag = withoutPackage(releaseTag(url));
-	const candidates = [name, name.split("/").pop(), tag.split("/").pop()];
+	const name = title || "";
+	const candidates = [name, name.split("/").pop(), releaseTag(url)];
 	return candidates.some((s) => PRERELEASE.test(s));
 }
 

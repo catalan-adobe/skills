@@ -276,4 +276,20 @@ describe("db", () => {
 		);
 		assert.deepEqual(pending, ["Bulletin"]);
 	});
+
+	it("upgrade marks an unambiguous entry even if its headline was edited", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 a typo in the headline** (6.5) \u2014 F \u00b7 https://example.com/a \u00b7 r\n",
+			[{ url: "https://example.com/a", title: "the fixed headline" }],
+		);
+		assert.deepEqual(pending, []);
+	});
+
+	it("upgrade handles CRLF line endings in a wrapped headline", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 two\r\nline headline** (6.5) \u2014 F \u00b7 https://example.com/a \u00b7 r\r\n",
+			[{ url: "https://example.com/a", title: "two\nline headline" }],
+		);
+		assert.deepEqual(pending, []);
+	});
 });

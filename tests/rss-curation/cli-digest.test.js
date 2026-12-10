@@ -36,4 +36,17 @@ describe("digest CLI", () => {
 		db.close();
 	});
 	}
+
+	for (const args of [["--min-score"], ["--min-score", "-1"], ["--min-score", "abc"]]) {
+		it(`rejects ${args.join(" ")} and leaves articles pending`, async () => {
+			const res = spawnSync("node", [CLI, "digest", "--db", dbPath, ...args], { encoding: "utf8" });
+
+			assert.notEqual(res.status, 0);
+			assert.match(res.stderr, /--min-score must be a number >= 0/);
+			const { openDb, getUndigested } = await import(`${DB_MOD}?t=${Date.now()}`);
+			const db = openDb(dbPath);
+			assert.equal(getUndigested(db, 6).length, 1);
+			db.close();
+		});
+	}
 });

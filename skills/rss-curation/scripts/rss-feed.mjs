@@ -103,7 +103,14 @@ const COMMANDS = {
 		}
 		const dbPath = requireFlag(flags, "db");
 		const outDir = flags.out;
-		const minScore = flags.minScore ? Number(flags.minScore) : undefined;
+		const rawMin = flags.minScore;
+		const minScore = rawMin === undefined ? undefined : Number(rawMin);
+		if (
+			rawMin !== undefined &&
+			!(typeof rawMin === "string" && rawMin.trim() !== "" && Number.isFinite(minScore) && minScore >= 0)
+		) {
+			die("--min-score must be a number >= 0");
+		}
 		const results = generateDigest(dbPath, { outDir, minScore });
 		const days = Object.keys(results).sort().reverse();
 		if (days.length === 0) console.log("No new articles above the threshold.");

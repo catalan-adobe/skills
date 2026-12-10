@@ -64,14 +64,18 @@ function indexByPair(rows) {
 	return index;
 }
 
+const normalizeEol = (s) => s.replace(/\r\n?/g, "\n");
+const sameHeadline = (a, b) => normalizeEol(a) === normalizeEol(b);
+
 function rowsForEntry({ title, rest }, index) {
 	const found = new Map();
 	for (let i = rest.indexOf(" \u00b7 "); i !== -1; i = rest.indexOf(" \u00b7 ", i + 1)) {
-		for (const row of index.get(rest.slice(0, i + 3)) ?? []) {
-			if (row.title === title) found.set(row.id, row);
-		}
+		for (const row of index.get(rest.slice(0, i + 3)) ?? []) found.set(row.id, row);
 	}
-	return [...found.values()];
+	const candidates = [...found.values()];
+	if (candidates.length <= 1) return candidates;
+	const sameTitle = candidates.filter((row) => sameHeadline(row.title, title));
+	return sameTitle.length === 1 ? sameTitle : candidates;
 }
 
 function backfillDigested(db, dbPath) {
