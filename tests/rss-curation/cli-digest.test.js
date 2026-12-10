@@ -37,7 +37,18 @@ describe("digest CLI", () => {
 	});
 	}
 
-	for (const args of [["--min-score"], ["--min-score", "-1"], ["--min-score", "abc"]]) {
+	it("honors --min-score=VALUE the same as --min-score VALUE", async () => {
+		const res = spawnSync("node", [CLI, "digest", "--db", dbPath, "--min-score=10"], { encoding: "utf8" });
+
+		assert.equal(res.status, 0);
+		assert.match(res.stdout, /No new articles above the threshold/);
+		const { openDb, getUndigested } = await import(`${DB_MOD}?t=${Date.now()}`);
+		const db = openDb(dbPath);
+		assert.equal(getUndigested(db, 6).length, 1);
+		db.close();
+	});
+
+	for (const args of [["--min-score"], ["--min-score", "-1"], ["--min-score", "abc"], ["--min-score=abc"], ["--min-score="]]) {
 		it(`rejects ${args.join(" ")} and leaves articles pending`, async () => {
 			const res = spawnSync("node", [CLI, "digest", "--db", dbPath, ...args], { encoding: "utf8" });
 

@@ -43,10 +43,12 @@ function parseFlags(argv) {
 	const args = argv.slice(2);
 	flags.subcommand = args[0];
 	for (let i = 1; i < args.length; i++) {
-		if (args[i].startsWith("--")) {
-			const key = args[i]
-				.slice(2)
-				.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+		if (!args[i].startsWith("--")) continue;
+		const [name, inline] = args[i].slice(2).split(/=(.*)/s);
+		const key = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+		if (inline !== undefined) {
+			flags[key] = inline;
+		} else {
 			flags[key] = args[i + 1] || true;
 			i++;
 		}
@@ -98,7 +100,7 @@ const COMMANDS = {
 	},
 
 	async digest(flags) {
-		if (flags.date !== undefined || process.argv.some((a) => a.startsWith("--date="))) {
+		if (flags.date !== undefined) {
 			die("--date was removed: digests now cover every unseen article and are named by publication day");
 		}
 		const dbPath = requireFlag(flags, "db");

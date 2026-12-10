@@ -285,11 +285,33 @@ describe("db", () => {
 		assert.deepEqual(pending, []);
 	});
 
-	it("upgrade handles CRLF line endings in a wrapped headline", async () => {
+	it("upgrade handles CRLF line endings when the headline breaks a tie", async () => {
 		const pending = await upgradeWith(
-			"- **#1 \u00b7 two\r\nline headline** (6.5) \u2014 F \u00b7 https://example.com/a \u00b7 r\r\n",
-			[{ url: "https://example.com/a", title: "two\nline headline" }],
+			"- **#1 \u00b7 two\r\nline headline** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 r\r\n",
+			[
+				{ url: "Bulletin", title: "other" },
+				{ url: "Bulletin \u00b7 17", title: "two\nline headline" },
+			],
 		);
-		assert.deepEqual(pending, []);
+		assert.deepEqual(pending, ["Bulletin"]);
+	});
+
+	it("upgrade does not mark a separator-bearing identifier from rationale text alone", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 shown title** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 further reading\n",
+			[{ url: "Bulletin \u00b7 17", title: "different title" }],
+		);
+		assert.deepEqual(pending, ["Bulletin \u00b7 17"]);
+	});
+
+	it("upgrade survives a null title on one of several candidates", async () => {
+		const pending = await upgradeWith(
+			"- **#1 \u00b7 shown one** (6.5) \u2014 F \u00b7 Bulletin \u00b7 17 \u00b7 more\n",
+			[
+				{ url: "Bulletin", title: null },
+				{ url: "Bulletin \u00b7 17", title: "shown one" },
+			],
+		);
+		assert.deepEqual(pending, ["Bulletin"]);
 	});
 });

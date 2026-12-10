@@ -43,10 +43,12 @@ END;
 // Legacy digests render a Top Pick as "- **Link:** <id>" and an Also Noted entry as
 // "- **#N \u00b7 <title>** (score) \u2014 <feed> \u00b7 <id> \u00b7 reason", where a missing feed
 // name prints as "null". Entries are split on the "- **#N \u00b7 " marker so wrapped headlines
-// stay in one entry. Rows are indexed by their "<feed> \u00b7 <id> \u00b7 " pair once; each entry
-// is resolved to at most one row by trying every " \u00b7 " boundary as the end of the pair and
-// requiring the archived title to match. An entry that still matches several rows marks none,
-// so an unseen article is replayed rather than hidden.
+// stay in one entry. Rows are indexed by their "<feed> \u00b7 <id> \u00b7 " pair once, and each entry
+// is resolved to at most one row by trying every " \u00b7 " boundary as the end of the pair.
+// The archived headline is used only to break ties between several candidates, and to
+// corroborate a candidate whose identifier itself contains " \u00b7 " (it could be a shorter
+// identifier followed by rationale text). An entry that stays ambiguous marks no row, so an
+// unseen article is replayed rather than hidden.
 function legacyEntries(text) {
 	return text
 		.split(/^(?=- \*\*#\d+ \u00b7 )/m)
@@ -64,7 +66,7 @@ function indexByPair(rows) {
 	return index;
 }
 
-const normalizeEol = (s) => s.replace(/\r\n?/g, "\n");
+const normalizeEol = (s) => String(s ?? "").replace(/\r\n?/g, "\n");
 const sameHeadline = (a, b) => normalizeEol(a) === normalizeEol(b);
 
 function rowsForEntry({ title, rest }, index) {
@@ -73,9 +75,12 @@ function rowsForEntry({ title, rest }, index) {
 		for (const row of index.get(rest.slice(0, i + 3)) ?? []) found.set(row.id, row);
 	}
 	const candidates = [...found.values()];
-	if (candidates.length <= 1) return candidates;
+	const needsHeadline = (row) => row.url.includes(" \u00b7 ");
+	if (candidates.length === 1 && !needsHeadline(candidates[0])) return candidates;
+	if (candidates.length === 0) return candidates;
 	const sameTitle = candidates.filter((row) => sameHeadline(row.title, title));
-	return sameTitle.length === 1 ? sameTitle : candidates;
+	if (sameTitle.length === 1) return sameTitle;
+	return candidates.length === 1 ? [] : candidates;
 }
 
 function backfillDigested(db, dbPath) {

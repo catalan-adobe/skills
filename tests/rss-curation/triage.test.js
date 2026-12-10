@@ -181,6 +181,18 @@ const PRERELEASE_CASES = [
 	["Release", `${GH}@ui/rc-slider@1.2.3-beta.2`, true],
 	["Release", `${GH}pkg/nightly`, true],
 	["Release", `${GH}packages/rc-slider/v1.0.0`, false],
+	["rc@1.2.8", BUILD, false],
+	["@scope/beta@1.2.3", BUILD, false],
+	["@scope/beta@1.2.3-beta.1", BUILD, true],
+	["Release", `${GH}packages/beta/v1.2.3`, false],
+	["Release", `${GH}packages/beta/v1.2.3-rc.1`, true],
+	["react@canary", BUILD, true],
+	["react@canary.4", BUILD, true],
+	["canary@1.0.0", BUILD, false],
+	["Release", `${GH}main-nightly`, true],
+	["Release", `${GH}nightly-20250101`, true],
+	["Release", `${GH}canary`, true],
+	["Release notes: rc-slider 1.2.3", BUILD, false],
 ];
 
 for (const [title, url, expected] of PRERELEASE_CASES) {

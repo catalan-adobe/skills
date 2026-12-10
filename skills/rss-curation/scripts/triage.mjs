@@ -2,10 +2,12 @@ import { openDb } from "./db.mjs";
 
 const RELEASE_SCORE = 7;
 const MIN_TITLE_LEN = 10;
-// A channel word counts when it stands alone ("nightly", "widget/nightly") or follows a
-// version separator ("1.2.0-rc.1", "v2 beta"). It does not count inside a name such as
-// "rc-slider", where it is followed by a hyphen and a word.
-const PRERELEASE = /(^|[\s/._])(alpha|beta|rc|nightly|canary)(?![a-z]|-[a-z])|\d[-.](alpha|beta|rc|nightly|canary)(?![a-z])/i;
+// A release name is "<package>@<version>", "<scope>/<package>@<version>", "<channel>",
+// "<version>-<channel>.<n>" or "<version>@<revision>". Only the version or channel side is
+// inspected, so a package named "rc-slider" or "beta" is not a pre-release. A channel word
+// must end the name or be followed by a number: "nightly", "main-nightly", "1.2.0-rc.1".
+const CHANNEL = /(^|[-._])(alpha|beta|rc|nightly|canary)(?=$|\d|[-._]\d)/i;
+const VERSION_SHAPED = /^v?\d/i;
 const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
 export function urlKey(raw) {
@@ -43,10 +45,17 @@ function releaseTag(url) {
 	return "";
 }
 
+function versionSide(token) {
+	const name = token.split("/").pop().replace(/[.,;:!)\]]+$/, "");
+	const at = name.lastIndexOf("@");
+	if (at === -1) return name;
+	const left = name.slice(0, at);
+	return VERSION_SHAPED.test(left) ? left : name.slice(at + 1);
+}
+
 export function isPrerelease(title, url) {
-	const name = title || "";
-	const candidates = [name, name.split("/").pop(), releaseTag(url)];
-	return candidates.some((s) => PRERELEASE.test(s));
+	const tokens = [...(title || "").split(/\s+/), releaseTag(url)];
+	return tokens.some((token) => token && CHANNEL.test(versionSide(token)));
 }
 
 export function titleKey(title) {
