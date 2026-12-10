@@ -23,6 +23,12 @@ const LEADING_PUNCTUATION = "(\"'[";
 const TRAILING_PUNCTUATION = ".,;:!)\"']";
 const TRACKING_PARAM = /^(utm_|mc_|fbclid$|gclid$|ref_src$)/i;
 
+function trimTrailingSlashes(path) {
+	let end = path.length;
+	while (end > 0 && path[end - 1] === "/") end--;
+	return path.slice(0, end);
+}
+
 export function urlKey(raw) {
 	try {
 		const u = new URL(raw);
@@ -32,25 +38,22 @@ export function urlKey(raw) {
 		);
 		params.sort();
 		const query = params.toString();
-		return `${host}${u.pathname.replace(/\/+$/, "")}${query ? `?${query}` : ""}`;
+		return `${host}${trimTrailingSlashes(u.pathname)}${query ? `?${query}` : ""}`;
 	} catch {
 		return raw;
 	}
 }
 
-const TAG_ROUTES = [
-	/\/-\/releases\/(.+?)\/?$/,
-	/\/releases\/tag\/(.+?)\/?$/,
-	/\/tag\/(.+?)\/?$/,
-	/\/releases\/(.+?)\/?$/,
-];
+// Release routes, most specific first. Each marker is found with indexOf, so a hostile
+// pathname costs one pass per marker.
+const TAG_MARKERS = ["/-/releases/", "/releases/tag/", "/tag/", "/releases/"];
 
 function releaseTag(url) {
 	try {
 		const pathname = decodeURIComponent(new URL(url).pathname);
-		for (const route of TAG_ROUTES) {
-			const m = pathname.match(route);
-			if (m) return m[1];
+		for (const marker of TAG_MARKERS) {
+			const at = pathname.indexOf(marker);
+			if (at !== -1) return trimTrailingSlashes(pathname.slice(at + marker.length));
 		}
 	} catch {
 		return "";
@@ -65,7 +68,6 @@ function trimPunctuation(token) {
 	while (end > start && TRAILING_PUNCTUATION.includes(token[end - 1])) end--;
 	return token.slice(start, end);
 }
-
 function isChannelId(id) {
 	let end = id.length;
 	while (end > 0 && id.charCodeAt(end - 1) >= 48 && id.charCodeAt(end - 1) <= 57) end--;
@@ -85,44 +87,49 @@ function versionIsPrerelease(version) {
 	return ids.slice(i).some(isChannelId);
 }
 
+// "main-nightly", "nightly-20250101", "rc-slider-nightly-20250101-abcd": read from the right,
+// skip one optional hex revision and any numbers, and the channel word must come next.
 function isRollingTag(name) {
 	const segments = name.split(/[-._]/);
-	const at = segments.findIndex(isChannelId);
-	if (at === -1) return false;
-	const tail = segments.slice(at + 1);
-	return tail.every((s, k) => NUMERIC.test(s) || (k === tail.length - 1 && HEX_REVISION.test(s)));
+	let end = segments.length;
+	const last = segments[end - 1];
+	if (end > 1 && !NUMERIC.test(last) && HEX_REVISION.test(last) && !isChannelId(last)) end--;
+	while (end > 1 && NUMERIC.test(segments[end - 1])) end--;
+	return isChannelId(segments[end - 1]);
 }
 
 function readName(token) {
 	const name = trimPunctuation(token);
+	const at = name.lastIndexOf("@");
+	if (at > 0) {
+		const left = name.slice(0, at);
+		const right = name.slice(at + 1);
+		if (STRICT_VERSION.test(left.split("/").pop())) return { version: left.split("/").pop() };
+		const pkg = left.split("/").pop();
+		const afterSlash = right.split("/").pop();
+		if (STRICT_VERSION.test(afterSlash)) return { pkg, version: afterSlash };
+		return { pkg, channel: afterSlash };
+	}
 	const parts = name.split("/");
 	const last = parts[parts.length - 1];
-	const owner = parts.length > 1 ? parts[parts.length - 2] : undefined;
-	if (parts.length === 2 && parts[0].startsWith("@") && !last.includes("@")) return { pkg: last };
-	const at = last.lastIndexOf("@");
-	if (at > 0) {
-		const left = last.slice(0, at);
-		const right = last.slice(at + 1);
-		if (STRICT_VERSION.test(right)) return { pkg: left, version: right };
-		if (STRICT_VERSION.test(left)) return { version: left };
-		return { pkg: left, channel: right };
-	}
-	return STRICT_VERSION.test(last) ? { pkg: owner, version: last } : { pkg: owner, channel: last };
+	if (parts.length === 2 && parts[0].startsWith("@")) return { scopedPackage: last };
+	return STRICT_VERSION.test(last) ? { version: last } : { channel: last };
 }
 
 export function isPrerelease(title, url) {
 	const tag = releaseTag(url);
 	const tagName = tag ? readName(tag) : {};
-	const ownPackage = (tagName.pkg ?? "").toLowerCase();
+	const ownPackage = tagName.pkg === undefined ? undefined : tagName.pkg.toLowerCase();
 	const flagged = (r) =>
 		r.version === undefined ? r.channel !== undefined && isChannelName(r.channel) : versionIsPrerelease(r.version);
 	const fromTitle = (title || "")
 		.split(/\s+/)
-		.filter((t) => t && trimPunctuation(t).toLowerCase() !== ownPackage)
+		.filter((t) => t && (ownPackage === undefined || trimPunctuation(t).toLowerCase() !== ownPackage))
 		.map(readName);
 	if (fromTitle.some(flagged)) return true;
 	if (!tag) return false;
-	return tagName.version === undefined ? isRollingTag((tagName.channel ?? "").toLowerCase()) : versionIsPrerelease(tagName.version);
+	if (tagName.version !== undefined) return versionIsPrerelease(tagName.version);
+	return tagName.channel !== undefined && isRollingTag(tagName.channel.toLowerCase());
 }
 
 export function titleKey(title) {

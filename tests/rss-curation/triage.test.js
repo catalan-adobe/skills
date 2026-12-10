@@ -210,17 +210,33 @@ const PRERELEASE_CASES = [
 	["Release rc v1.2.8-rc.1", `${GH}rc@1.2.8-rc.1`, true],
 	// dated rolling builds, with and without a revision
 	["Release", `${GH}nightly-20250101`, true],
+	["Nightly 20250101", BUILD, true],
 	["Release", `${GH}nightly-20250101-abcd`, true],
 	["Release", `${GH}nightly-20250101-1a2b3c4`, true],
 	["Release", `${GH}nightly-20250101-xyzzy`, false],
 	// dot-separated pre-release suffixes
-	["Rails 8.0.0.rc1", `${GH}v8.0.0.rc1`, true],
-	["Rails 8.0.0", `${GH}v8.0.0`, false],
+	["Rails 8.0.0.rc1", BUILD, true],
+	["Release", `${GH}v8.0.0.rc1`, true],
+	["Rails 8.0.0", BUILD, false],
+	["Release", `${GH}v8.0.0`, false],
 	// namespaced tags with a scoped package
 	["Release", `${GH}@scope/widget/v2.0.0-rc.1`, true],
 	["Release", `${GH}@scope/widget/v2.0.0`, false],
 	["Release", `${GH}@scope/widget`, false],
 	["react@canary.4", BUILD, true],
+	// round 13: package prefixes on rolling tags, namespaces, refs
+	["Release", `${GH}rc-slider-nightly`, true],
+	["Release", `${GH}rc-slider-nightly-20250101-abcd`, true],
+	["Release", `${GH}beta-tools-nightly-20250101`, true],
+	["Release", `${GH}rc-slider-1.2.3`, false],
+	["Release", `${GH}rc-slider`, false],
+	["Nightly build", `${GH}nightly/2025.01.01`, true],
+	["Release", `${GH}nightly/2025.01.01`, false],
+	["Release", `${GH}nightly/v2.0.0`, false],
+	["Release", `${GH}nightly/v2.0.0-rc.1`, true],
+	["v1.2.0-rc.1@refs/heads/main", BUILD, true],
+	["v1.2.0@refs/heads/main", BUILD, false],
+	["v1.2.0-rc.1@refs/tags/v1.2.0-rc.1", BUILD, true],
 ];
 
 for (const [title, url, expected] of PRERELEASE_CASES) {
@@ -229,10 +245,14 @@ for (const [title, url, expected] of PRERELEASE_CASES) {
 	});
 }
 
-test("isPrerelease stays fast on adversarial titles and tags", () => {
+test("triage stays fast on adversarial titles, tags and URLs", () => {
+	const dir = fs.mkdtempSync(pathMod.join(os.tmpdir(), "triage-adv-"));
+	tmpDirs.push(dir);
 	const mod = new URL("../../skills/rss-curation/scripts/triage.mjs", import.meta.url).href;
+	const db = new URL("../../skills/rss-curation/scripts/db.mjs", import.meta.url).href;
 	const script = `
-		import { isPrerelease } from ${JSON.stringify(mod)};
+		import { isPrerelease, urlKey, triage } from ${JSON.stringify(mod)};
+		import { openDb, insertArticle } from ${JSON.stringify(db)};
 		const B = "https://example.com/o/r/builds/1";
 		const G = "https://github.com/o/r/releases/tag/";
 		for (const n of [200, 20000]) {
@@ -240,8 +260,19 @@ test("isPrerelease stays fast on adversarial titles and tags", () => {
 			isPrerelease("Release", G + "nightly" + "1".repeat(n) + "x");
 			isPrerelease("Release", G + "nightly" + "-1".repeat(n) + "x");
 			isPrerelease("Release", G + "v1.0.0-rc" + ".1".repeat(n) + "x");
-		}`;
-	const res = spawnSync("node", ["--input-type=module", "-e", script], { timeout: 5000, encoding: "utf8" });
-	assert.equal(res.error, undefined, "classifier must not backtrack on publisher-controlled input");
+		}
+		urlKey("https://a.com/" + "/".repeat(300000) + "x");
+		isPrerelease("Release", "https://a.com/" + "releases/".repeat(100000) + "!");
+		isPrerelease("Release", "https://a.com/" + "-/releases/".repeat(100000) + "!");
+		isPrerelease("Release", "https://a.com/" + "releases/".repeat(100000) + "x%0Ay");
+		isPrerelease("Release", "https://a.com/" + "-/releases/".repeat(100000) + "x%0Ay");
+		const path = ${JSON.stringify(pathMod.join(dir, "adv.db"))};
+		const d = openDb(path);
+		const hostile = ["https://a.com/" + "/".repeat(200000) + "x", "https://a.com/" + "releases/".repeat(50000) + "x%0Ay"];
+		hostile.forEach((url, i) => insertArticle(d, { url, title: "Hostile " + i + " long enough title", feedName: "H", feedUrl: "h", publishedAt: new Date().toISOString() }));
+		d.close();
+		triage(path, { feeds: [{ url: "h", tier: "release" }] });`;
+	const res = spawnSync("node", ["--input-type=module", "-e", script], { timeout: 10000, encoding: "utf8" });
+	assert.equal(res.error, undefined, "triage must not stall on publisher-controlled input");
 	assert.equal(res.status, 0, res.stderr);
 });
