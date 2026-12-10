@@ -276,3 +276,21 @@ test("triage stays fast on adversarial titles, tags and URLs", () => {
 	assert.equal(res.error, undefined, "triage must not stall on publisher-controlled input");
 	assert.equal(res.status, 0, res.stderr);
 });
+
+test("urlKey returns null for missing or invalid URLs so they never share a dedup key", () => {
+	assert.equal(urlKey(null), null);
+	assert.equal(urlKey(""), null);
+	assert.equal(urlKey("not a url"), null);
+});
+
+test("articles without a usable URL are not deduplicated against each other", () => {
+	const { stats } = run(
+		[
+			{ url: "", title: "First article without any link", feedUrl: "f1" },
+			{ url: "not a url", title: "Second article without any link", feedUrl: "f1" },
+		],
+		{ feeds: [{ url: "f1" }] },
+	);
+	assert.equal(stats.duplicate, 0);
+	assert.equal(stats.remaining, 2);
+});

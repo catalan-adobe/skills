@@ -40,7 +40,7 @@ export function urlKey(raw) {
 		const query = params.toString();
 		return `${host}${trimTrailingSlashes(u.pathname)}${query ? `?${query}` : ""}`;
 	} catch {
-		return raw;
+		return null;
 	}
 }
 
@@ -168,13 +168,14 @@ export function triage(dbPath, config, { maxAgeDays = 14 } = {}) {
 		const stats = { stale: 0, duplicate: 0, prerelease: 0, release: 0, remaining: 0 };
 
 		for (const a of rows) {
-			const uk = `u:${urlKey(a.url)}`;
+			const key = urlKey(a.url);
+			const uk = key ? `u:${key}` : null;
 			const tk = a.tier === "release" ? null : titleKey(a.title);
 			const titleHit = tk ? seen.get(`t:${tk}`) : undefined;
 			const sameFeed = titleHit?.feed === a.feed_url;
-			const dupOf = seen.get(uk) ?? (sameFeed ? undefined : titleHit);
+			const dupOf = (uk ? seen.get(uk) : undefined) ?? (sameFeed ? undefined : titleHit);
 			const me = { id: a.id, feed: a.feed_url };
-			if (!seen.has(uk)) seen.set(uk, me);
+			if (uk && !seen.has(uk)) seen.set(uk, me);
 			if (tk && !seen.has(`t:${tk}`)) seen.set(`t:${tk}`, me);
 			if (a.score != null) continue;
 
