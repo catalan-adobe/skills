@@ -40,7 +40,7 @@ Needs Node 22+ and at least one workspace added with `slk --add-workspace`. It f
 
 ```bash
 node "$SLK_API" whoami                          # which workspaces are signed in
-node "$SLK_API" search "<query>" [--limit N]    # Slack server-side search, all workspaces
+node "$SLK_API" search "<query>" [--limit N] [--page N] # Slack search, all workspaces
 node "$SLK_API" history <channelId> [--limit N] # latest messages, oldest first
 node "$SLK_API" thread <channelId> <ts>         # a thread, parent first
 ```

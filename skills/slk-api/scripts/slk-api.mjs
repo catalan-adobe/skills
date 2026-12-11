@@ -5,12 +5,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { cleanText, formatTime, messageBody, stripControl, userIds } from "./format.mjs";
 
-const USAGE = `Usage: slk-api.mjs <command> [args] [--ws <domain|team_id>] [--limit N] [--full] [--json]
+const USAGE = `Usage: slk-api.mjs <command> [args] [--ws <domain|team_id>] [--limit N] [--page N] [--full] [--json]
   whoami                         check the saved sessions
   search <query>                 Slack search (supports in:#chan from:@user before:YYYY-MM-DD)
                                  start the query with -- if it begins with "-": search -- "-from:@ci x"
   history <channelId>            latest messages of a channel
   thread <channelId> <ts>        a thread, parent first
+  --page N (search)              result page, 1-based, --limit results per page
   --json (search, thread)        print the raw messages array as one JSON line per workspace`;
 
 // Same lookup as slk: XDG_DATA_HOME when set and not empty, else ~/.local/share.
@@ -25,6 +26,7 @@ try {
     options: {
       ws: { type: "string" },
       limit: { type: "string", default: "10" },
+      page: { type: "string", default: "1" },
       full: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -42,6 +44,10 @@ if (values.help) {
 const [cmd, ...args] = positionals;
 if (!/^[1-9]\d*$/.test(values.limit)) {
   console.error(`error: --limit must be a positive whole number, got "${values.limit}"`);
+  process.exit(2);
+}
+if (!/^[1-9]\d*$/.test(values.page)) {
+  console.error(`error: --page must be a positive whole number, got "${values.page}"`);
   process.exit(2);
 }
 
@@ -196,7 +202,7 @@ const commands = {
       const query = words.join(" ");
       if (!query) throw new Error("search needs a query");
       const { messages } = await call(ws, "search.messages", {
-        query, count: values.limit, sort: "timestamp",
+        query, count: values.limit, page: values.page, sort: "timestamp",
       });
       if (values.json) return console.log(JSON.stringify(messages.matches));
       console.log(`== ${ws.domain}: ${messages.total} matches, showing ${messages.matches.length}`);
