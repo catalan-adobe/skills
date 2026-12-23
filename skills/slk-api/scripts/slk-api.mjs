@@ -212,7 +212,9 @@ const commands = {
         .map((s) => ({ name: s.name, channel_ids: s.channel_ids_page?.channel_ids ?? [] }));
       if (values.json) return console.log(JSON.stringify({ domain: ws.domain, sections }));
       console.log(`== ${ws.domain}`);
-      for (const s of sections) console.log(`${stripControl(s.name)}: ${s.channel_ids.length} channels`);
+      for (const s of sections) {
+        console.log(`${stripControl(s.name)}: ${s.channel_ids.length} channels`);
+      }
     },
   },
   search: {

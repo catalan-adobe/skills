@@ -500,7 +500,9 @@ describe("review round 3", () => {
 describe("whoami --json and sections", () => {
   it("whoami --json prints one line per workspace with the user id", async () => {
     reset();
-    handlers["auth.test"] = (_p, team) => ({ ok: true, team: "Ex", user: "david", user_id: `U${team}`, team_id: team });
+    handlers["auth.test"] = (_p, team) => ({
+      ok: true, team: "Ex", user: "david", user_id: `U${team}`, team_id: team,
+    });
     const dir = tokenDir({ "T1.json": session("T1"), "T2.json": session("T2") });
     const r = await run(["whoami", "--json"], dir);
     assert.equal(r.status, 0);
@@ -512,7 +514,11 @@ describe("whoami --json and sections", () => {
   const sectionsReply = {
     ok: true,
     channel_sections: [
-      { name: "Team", type: "standard", channel_ids_page: { channel_ids: ["C0AAA0001", "D0AAA0001"] } },
+      {
+        name: "Team",
+        type: "standard",
+        channel_ids_page: { channel_ids: ["C0AAA0001", "D0AAA0001"] },
+      },
       { name: "Stars", type: "stars", channel_ids_page: { channel_ids: ["C0AAA0002"] } },
       { name: "Empty", type: "standard", channel_ids_page: { channel_ids: [] } },
     ],
@@ -521,7 +527,8 @@ describe("whoami --json and sections", () => {
   it("sections --json keeps only standard sections", async () => {
     reset();
     handlers["users.channelSections.list"] = () => sectionsReply;
-    const r = await run(["sections", "--json", "--ws", "T1"], tokenDir({ "T1.json": session("T1") }));
+    const dir = tokenDir({ "T1.json": session("T1") });
+    const r = await run(["sections", "--json", "--ws", "T1"], dir);
     assert.equal(r.status, 0);
     assert.deepEqual(JSON.parse(r.stdout), {
       domain: "t1",
