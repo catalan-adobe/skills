@@ -6,7 +6,8 @@ import { parseArgs } from "node:util";
 import { cleanText, formatTime, messageBody, stripControl, userIds } from "./format.mjs";
 
 const USAGE = `Usage: slk-api.mjs <command> [args] [--ws <domain|team_id>] [--limit N] [--page N] [--full] [--json]
-  whoami                         check the saved sessions
+  whoami                         check the saved sessions (--json: domain, team_id, user, user_id)
+  sections                       sidebar sections and their channel counts (--json: ids too)
   search <query>                 Slack search (supports in:#chan from:@user before:YYYY-MM-DD)
                                  start the query with -- if it begins with "-": search -- "-from:@ci x"
   history <channelId>            latest messages of a channel
@@ -194,7 +195,26 @@ const commands = {
   whoami: {
     async run(ws) {
       const j = await call(ws, "auth.test");
+      if (values.json) {
+        return console.log(JSON.stringify({
+          domain: ws.domain, team_id: j.team_id ?? ws.team_id, user: j.user, user_id: j.user_id,
+        }));
+      }
       console.log(`${ws.domain}: ${j.team} as ${j.user}`);
+    },
+  },
+  sections: {
+    async run(ws) {
+      // Undocumented Slack method: its shape may change.
+      const j = await call(ws, "users.channelSections.list");
+      const sections = (j.channel_sections ?? [])
+        .filter((s) => s.type === "standard")
+        .map((s) => ({ name: s.name, channel_ids: s.channel_ids_page?.channel_ids ?? [] }));
+      if (values.json) return console.log(JSON.stringify({ domain: ws.domain, sections }));
+      console.log(`== ${ws.domain}`);
+      for (const s of sections) {
+        console.log(`${stripControl(s.name)}: ${s.channel_ids.length} channels`);
+      }
     },
   },
   search: {

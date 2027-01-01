@@ -496,3 +496,62 @@ describe("review round 3", () => {
     assert.equal(calls.length, 0);
   });
 });
+
+describe("whoami --json and sections", () => {
+  it("whoami --json prints one line per workspace with the user id", async () => {
+    reset();
+    handlers["auth.test"] = (_p, team) => ({
+      ok: true, team: "Ex", user: "david", user_id: `U${team}`, team_id: team,
+    });
+    const dir = tokenDir({ "T1.json": session("T1"), "T2.json": session("T2") });
+    const r = await run(["whoami", "--json"], dir);
+    assert.equal(r.status, 0);
+    const lines = r.stdout.trim().split("\n").map((l) => JSON.parse(l));
+    assert.deepEqual(lines[0], { domain: "t1", team_id: "T1", user: "david", user_id: "UT1" });
+    assert.equal(lines.length, 2);
+  });
+
+  const sectionsReply = {
+    ok: true,
+    channel_sections: [
+      {
+        name: "Team",
+        type: "standard",
+        channel_ids_page: { channel_ids: ["C0AAA0001", "D0AAA0001"] },
+      },
+      { name: "Stars", type: "stars", channel_ids_page: { channel_ids: ["C0AAA0002"] } },
+      { name: "Empty", type: "standard", channel_ids_page: { channel_ids: [] } },
+    ],
+  };
+
+  it("sections --json keeps only standard sections", async () => {
+    reset();
+    handlers["users.channelSections.list"] = () => sectionsReply;
+    const dir = tokenDir({ "T1.json": session("T1") });
+    const r = await run(["sections", "--json", "--ws", "T1"], dir);
+    assert.equal(r.status, 0);
+    assert.deepEqual(JSON.parse(r.stdout), {
+      domain: "t1",
+      sections: [
+        { name: "Team", channel_ids: ["C0AAA0001", "D0AAA0001"] },
+        { name: "Empty", channel_ids: [] },
+      ],
+    });
+  });
+
+  it("sections without --json lists name and channel count", async () => {
+    reset();
+    handlers["users.channelSections.list"] = () => sectionsReply;
+    const r = await run(["sections"], tokenDir({ "T1.json": session("T1") }));
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, /Team.*2/);
+    assert.doesNotMatch(r.stdout, /Stars/);
+  });
+
+  it("sections reports a failing method like search does", async () => {
+    reset();
+    const r = await run(["sections", "--json"], tokenDir({ "T1.json": session("T1") }));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /error: t1 users.channelSections.list: unknown_method/);
+  });
+});
